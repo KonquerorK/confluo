@@ -153,6 +153,10 @@ pub struct AppearanceSettings {
     pub font_mono: String,
     pub font_size: u8,
     pub density: Density,
+    /// Palette de couleurs (2–3 tons) appliquée au thème, ex. `graphite`, `minuit`.
+    pub palette: String,
+    /// Animations de l'interface (désactivables).
+    pub animations: bool,
 }
 
 impl Default for AppearanceSettings {
@@ -164,6 +168,8 @@ impl Default for AppearanceSettings {
             font_mono: "JetBrains Mono".into(),
             font_size: 14,
             density: Density::Compact,
+            palette: "graphite".into(),
+            animations: true,
         }
     }
 }
@@ -230,6 +236,15 @@ impl AppSettings {
                 return Err(format!("nom de police invalide : {f}"));
             }
         }
+        if a.palette.is_empty()
+            || a.palette.len() > 32
+            || !a
+                .palette
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            return Err(format!("palette invalide : {}", a.palette));
+        }
         if self.server.port < 1024 {
             return Err("le port du serveur doit être ≥ 1024".into());
         }
@@ -260,6 +275,8 @@ mod tests {
         assert_eq!(s.language, Language::En);
         assert_eq!(s.appearance.font_mono, "JetBrains Mono");
         assert_eq!(s.server.port, 11500);
+        assert_eq!(s.appearance.palette, "graphite");
+        assert!(s.appearance.animations);
     }
 
     #[test]
@@ -271,5 +288,10 @@ mod tests {
         s.appearance.accent = "#00ff00".into();
         s.appearance.font_ui = "x;}body{".into();
         assert!(s.validate().is_err());
+        s.appearance.font_ui = "Inter".into();
+        s.appearance.palette = "Minuit\"]{".into();
+        assert!(s.validate().is_err());
+        s.appearance.palette = "minuit".into();
+        assert!(s.validate().is_ok());
     }
 }

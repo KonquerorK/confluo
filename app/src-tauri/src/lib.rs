@@ -4,6 +4,7 @@
 pub mod chat;
 pub mod commands;
 pub mod error;
+pub mod integrations;
 pub mod state;
 
 use std::sync::Arc;
@@ -114,6 +115,8 @@ pub fn run() {
             commands::save_settings,
             commands::server_status,
             commands::regenerate_server_token,
+            commands::list_integrations,
+            commands::configure_integration,
         ])
         .build(tauri::generate_context!());
 

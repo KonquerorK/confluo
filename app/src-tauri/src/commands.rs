@@ -7,8 +7,11 @@ use confluo_providers::ProviderConfig;
 use confluo_store::{AppSettings, ConversationDetail, ConversationSummary};
 use tauri::{AppHandle, Emitter, State};
 
+use confluo_store::SERVER_TOKEN_ACCOUNT;
+
 use crate::chat::{ChatEvents, ChunkEvent, DoneEvent, TitleEvent};
-use crate::error::CmdResult;
+use crate::error::{CmdError, CmdResult};
+use crate::integrations::{self, ClientModel, IntegrationInfo};
 use crate::state::{
     AppState, ModelEntry, ProviderEntry, ProviderTestResult, RegenerateResult, SendResult,
     ServerStatus,
@@ -168,4 +171,46 @@ pub async fn server_status(state: S<'_>) -> CmdResult<ServerStatus> {
 #[tauri::command]
 pub async fn regenerate_server_token(state: S<'_>) -> CmdResult<String> {
     state.regenerate_server_token().await
+}
+
+fn home() -> CmdResult<std::path::PathBuf> {
+    integrations::home_dir().ok_or_else(|| CmdError::new("io", "dossier utilisateur introuvable"))
+}
+
+#[tauri::command]
+pub async fn list_integrations() -> CmdResult<Vec<IntegrationInfo>> {
+    Ok(integrations::list(&home()?))
+}
+
+#[tauri::command]
+pub async fn configure_integration(state: S<'_>, id: String) -> CmdResult<IntegrationInfo> {
+    let status = state.server_status().await?;
+    let base_url = format!("http://127.0.0.1:{}/v1", status.port);
+    let api_key = if status.require_token {
+        state
+            .secrets
+            .get(SERVER_TOKEN_ACCOUNT)
+            .await?
+            .map(|s| s.expose().to_string())
+            .ok_or_else(|| {
+                CmdError::new(
+                    "no_token",
+                    "jeton requis mais absent : générez-en un dans Réglages → Serveur local",
+                )
+            })?
+    } else {
+        "confluo-local".to_string()
+    };
+    let models: Vec<ClientModel> = state
+        .list_models()
+        .await
+        .into_iter()
+        .map(|m| ClientModel {
+            id: m.id,
+            name: m.display_name,
+            context_window: m.capabilities.max_context,
+            reasoning: m.capabilities.reasoning,
+        })
+        .collect();
+    integrations::configure(&home()?, &id, &base_url, &api_key, &models)
 }
