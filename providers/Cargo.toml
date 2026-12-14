@@ -8,8 +8,19 @@ rust-version.workspace = true
 
 [dependencies]
 confluo-core.workspace = true
+async-trait.workspace = true
+futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+bytes = "1"
+# 0.13 : TLS rustls par défaut ; `stream` pour bytes_stream, `json` pour .json().
+reqwest = { version = "0.13.5", features = ["json", "stream"] }
+
+[dev-dependencies]
+wiremock = "0.6.5"
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

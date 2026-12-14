@@ -1,22 +1,68 @@
 //! Adapters de providers derrière le trait `confluo_core::Provider`.
 //!
-//! STUB : à compléter (openai_compat, openai, anthropic, ollama). Le contrat
-//! public est `config::{ProviderConfig, ProviderKind, build_provider}`.
+//! - [`openai_compat::OpenAiCompat`] : OpenAI et tout serveur compatible ;
+//! - [`anthropic::Anthropic`] : API Messages native ;
+//! - [`ollama::Ollama`] : API native Ollama.
+//!
+//! Contrat public partagé : [`ProviderConfig`], [`ProviderKind`], [`build_provider`].
 
+pub mod anthropic;
+pub mod capabilities;
 pub mod config;
+pub mod http;
+pub mod ollama;
+pub mod openai_compat;
+pub mod stream;
 
 pub use config::{ProviderConfig, ProviderKind, build_provider};
 
 use std::sync::Arc;
 
-use confluo_core::{Provider, ProviderError, Secret};
+use confluo_core::{Provider, ProviderError, Secret, SourceKind};
+
+use crate::openai_compat::{OpenAiCompat, OpenAiCompatOptions, Quirks};
 
 pub(crate) fn build_impl(
     cfg: &ProviderConfig,
-    _api_key: Option<Secret>,
+    api_key: Option<Secret>,
 ) -> Result<Arc<dyn Provider>, ProviderError> {
-    Err(ProviderError::Unsupported(format!(
-        "adapter {:?} pas encore implémenté",
-        cfg.kind
-    )))
+    let base = cfg
+        .effective_base_url()
+        .ok_or_else(|| ProviderError::BadRequest("URL de base manquante".into()))?;
+    Ok(match cfg.kind {
+        ProviderKind::OpenAi => Arc::new(OpenAiCompat::new(OpenAiCompatOptions {
+            id: cfg.id.clone(),
+            kind: SourceKind::Cloud,
+            base_url: base,
+            api_key,
+            headers: cfg.headers.clone(),
+            quirks: Quirks::OPENAI,
+            require_key: true,
+        })?),
+        ProviderKind::OpenAiCompatible => Arc::new(OpenAiCompat::new(OpenAiCompatOptions {
+            id: cfg.id.clone(),
+            kind: if cfg.local {
+                SourceKind::LocalServer
+            } else {
+                SourceKind::Cloud
+            },
+            base_url: base,
+            api_key,
+            headers: cfg.headers.clone(),
+            quirks: Quirks::COMPATIBLE,
+            require_key: false,
+        })?),
+        ProviderKind::Anthropic => Arc::new(anthropic::Anthropic::new(
+            cfg.id.clone(),
+            base,
+            api_key,
+            &cfg.headers,
+        )?),
+        ProviderKind::Ollama => Arc::new(ollama::Ollama::new(
+            cfg.id.clone(),
+            base,
+            api_key,
+            &cfg.headers,
+        )?),
+    })
 }
