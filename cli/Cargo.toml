@@ -1,6 +1,6 @@
 [package]
 name = "confluo-cli"
-description = "CLI confluo"
+description = "CLI confluo : serveur local OpenAI-compatible, modèles, chat, providers"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,14 +12,17 @@ path = "src/main.rs"
 
 [dependencies]
 confluo-core.workspace = true
-confluo-store = { path = "../store" }
-confluo-server = { path = "../server" }
-
-anyhow = "1"
-clap = { version = "4", features = ["derive"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync"] }
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+confluo-providers.workspace = true
+confluo-store.workspace = true
+confluo-server.workspace = true
+anyhow.workspace = true
+futures.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+clap = { version = "4.6", features = ["derive"] }
 
 [lints]
 workspace = true

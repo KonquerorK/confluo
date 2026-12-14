@@ -1,0 +1,303 @@
+# CONFLUO — Rapport de Reprise (Handoff)
+
+**But** : Ce fichier permet à tout agent ou modèle de reprendre le travail exactement là où l'agent principal s'est arrêté en cas d'interruption brutale.
+
+**Dernière mise à jour** : 2026-12-14 12:58 UTC
+
+**Instruction** : Lire ce fichier en premier, puis `CLAUDE.md`, puis les skills du projet `.claude/skills/hub-*/SKILL.md` selon le domaine.
+
+---
+
+## Résumé exécutif
+
+**État** : Workspace Cargo vert sur 3 crates (`core`, `providers`, `store` = 65 tests passant) ; 10 erreurs de compilation sur `server` et `cli` dus à code incomplet d'un sous-agent antérieur. **Prochaine action prioritaire** : l'agent principal réécrit `server/src/server.rs` (axum gateway) et `cli/src/main.rs` (commandes) en fonction des briefs détaillés conservés en `tmp_rovodev_brief_*.txt`. Frontend `app/` = 30 fichiers incomplets (React rétrogradé, npm install jamais abouti), sera repris en Phase 2.
+
+---
+
+## Décisions de cadrage et techniques figées
+
+| Aspect | Décision |
+|--------|----------|
+| **Nom produit** | Confluo (choisi par l'utilisateur) ; binaire CLI `confluo` |
+| **Dépôt** | Local `C:\Users\The Konqueror\Documents\projets\Lavaley-cli\confluo` ; pas de remote GitHub pour l'instant |
+| **Clients test** | free-pi-cli et rovodev comme clients du serveur local OpenAI-compatible sur `http://127.0.0.1:11500/v1` |
+| **Port serveur par défaut** | 11500, bind `127.0.0.1` uniquement ; refuser non-loopback sans token |
+| **Gestionnaire paquets JS** | npm (pnpm/corepack absents) ; `npm --prefix app run tauri dev` pour lancer l'app |
+| **Stack Rust** | Tauri 2.x (NE PAS 3.0-alpha), tokio, axum 0.8.9, reqwest 0.13.5 (feature query NON activée), sqlx 0.9.1 (statique), keyring 4.2 API v1, wiremock 0.6.5 |
+| **Stockage** | SQLite via sqlx (migrations embarquées, WAL, foreign_keys ON) ; conversations en arbre, FTS5 |
+| **GPU** | Détection automatique ; choix manuel si plusieurs (Phase 2) |
+| **Apparence** | Sombre par défaut ; accent lave #f2622e ; choix utilisateur de police UI/mono, thème, accent, taille, densité |
+| **Phases** | 1 (MVP : server + CLI + UI chat basique) → 2 (llama.cpp, GGUF, détection hardware) → 3 (MCP, artifacts, arbre) → 4 (RAG, whisper, sandbox, mise à jour) |
+
+---
+
+## Environnement et pièges
+
+- **Système** : Windows, PowerShell. Rust 1.99.1, Node 26.13, npm 11.20, git 2.56.
+- **Politique exécution PowerShell** : .ps1 non signés bloqués ; toujours démarrer commandes par `$ErrorActionPreference='Continue';` et lancer cargo/npm via `cmd /c "... 2>&1"` sinon stderr = erreur.
+- **Processus existants** : Ne JAMAIS tuer cargo/rustc/node déjà présents (build hana_pro_vpn, free-pi-cli, serveurs MCP).
+- **Commandes longues** : Passer en arrière-plan si > 60 s (option `background=True`, poller le PID, rediriger vers `tmp_rovodev_*.log`).
+- **Outil create_file** : Défaillance aléatoire 'outside workspace' — relancer suffit ; éviter paralléliser suppression + création du même fichier.
+- **Commits git** : `git -c user.name="Confluo Dev" -c user.email="dev@confluo.local" commit`
+- **Features crates** :
+  - `reqwest 0.13.5` : json, stream, rustls ; query string DANS l'URL (pas de feature `query`) ; `read_timeout` = timeout d'inactivité pour streams
+  - `sqlx 0.9.1` : runtime-tokio, sqlite ; requêtes runtime (query/query_as) + FromRow, PAS macros query! (pas de DATABASE_URL)
+  - `keyring 4.2` API v1 : Entry::new(service, user)?, get_password, set_password, delete_credential, Error::NoEntry
+  - `Anthropic` : en-tête anthropic-version: 2026-10-21
+  - `axum 0.8.9`, `tower-http 0.7.1` : vérifier API exacte dans docs avant usage
+
+---
+
+## Architecture et état par crate
+
+| Crate | Statut | Commit | Tests | API clé |
+|-------|--------|--------|-------|---------|
+| `core` (confluo-core) | ✅ | aebf40b | 24 ✓ | `Provider`, `ChatChunk`, `ProviderError`, `Router`, `Secret`, redaction |
+| `providers` (confluo-providers) | ✅ | ae09995 | 27 ✓ | `ProviderConfig`, `ProviderKind`, `build_provider`, OpenAiCompat, Anthropic, Ollama |
+| `store` (confluo-store) | ✅ | 006b600 | 14 ✓ | `Store::open/open_in_memory`, conversations tree, `SecretStore`, `build_router`, `seed_defaults` |
+| `server` (confluo-server) | 🚧❌ | — | 0 | 10 erreurs : streaming, auth, response building (à corriger) |
+| `cli` (confluo-cli) | 🚧❌ | — | 0 | Compile mais dépend de server (en cours) |
+| `app` (frontend) | ❌ | — | 0 | React 18 (devrait être 19), npm install jamais abouti, 30 fichiers incomplets |
+| `app/src-tauri` | ❌ | — | — | Pas créé encore (Phase 2) |
+
+---
+
+## Contrats figés
+
+### ProviderConfig et build_provider (providers/src/config.rs)
+
+```rust
+pub struct ProviderConfig {
+    pub id: String,
+    pub kind: ProviderKind,  // openai | anthropic | ollama | openai_compatible
+    pub name: String,
+    pub base_url: Option<String>,  // OpenAI, Anthropic, OpenAI-compatible, Ollama
+    pub headers: BTreeMap<String, String>,
+    pub local: bool,  // true si LocalServer, false si Cloud
+    pub enabled: bool,
+    pub position: i32,
+}
+
+pub async fn build_provider(
+    cfg: &ProviderConfig,
+    secrets: &dyn SecretStore,
+) -> Result<Arc<dyn Provider>, ProviderError>
+```
+
+Clés du keyring : `provider:<id>` pour API keys, `server:token` pour token serveur.
+
+### Trait Provider (core/src/provider.rs)
+
+```rust
+pub trait Provider: Send + Sync {
+    async fn list_models(&self) -> Result<Vec<ModelInfo>>;
+    async fn chat(&self, req: &ChatRequest) -> Result<ChatResponse>;
+    async fn chat_stream(&self, req: &ChatRequest) -> Result<ChatStream>;
+    async fn embeddings(&self, req: &EmbeddingsRequest) -> Result<EmbeddingsResponse>;
+    fn capabilities(&self) -> Capabilities;
+}
+
+pub type ChatStream = Pin<Box<dyn Stream<Item = Result<ChatChunk>> + Send>>;
+```
+
+Format interne unifié : `ChatRequest` → `ChatChunk` (stream) ou `ChatResponse` (non-stream).
+
+### Schéma SQLite (store/migrations/*.sql)
+
+- `settings(key PK text, value json)`
+- `providers(id PK text, config_json, position int, created_at, updated_at)`
+- `aliases(name PK text, targets_json array)`
+- `conversations(id uuid PK, title, model NULL, pinned bool, tags_json, created_at, updated_at, active_leaf_id NULL)`
+- `messages(id uuid PK, conversation_id FK, parent_id NULL, role, content_json Vec<ContentBlock>, model NULL, status enum, error_json NULL, usage_json NULL, created_at)`
+
+### Contrat IPC figé (app/src/lib/contract.ts)
+
+**Commandes** (invoke) :
+- `create_conversation({ model?: string })`
+- `send_message({ id, text, images?, model? })`
+- `list_conversations({ query?: string })`
+- `get_conversation({ id })`
+- `rename_conversation({ id, title })`
+- `set_pinned_conversation({ id, pinned })`
+- `delete_conversation({ id })`
+- `set_conversation_tags({ id, tags })`
+- `export_conversation({ id, format: 'markdown'|'json' })`
+- `list_providers()`
+- `add_provider({ config })`
+- `test_provider({ id })`
+- `remove_provider({ id })`
+- `set_provider_key({ id, value })`
+- `get_appearance_settings()`
+- `set_appearance_settings({ ... })`
+- `get_server_settings()`
+- `set_server_settings({ ... })`
+- `get_server_status()`
+- `get_models()`
+- `regenerate_server_token()`
+- `stop_generation()`
+
+**Événements** (listen) :
+- `chat:chunk { event: ChatChunkEvent }`
+- `chat:done { event: ChatDoneEvent }`
+- `chat:title { event: ChatTitleEvent }`
+- `appearance:changed { theme: Theme, ... }`
+- `providers:changed {}`
+
+Types TypeScript : `ChatChunk`, `ContentBlock` (text | image_url | tool_use | tool_result | thinking), `Role`, `ProviderKind`, `ModelCapabilities`, etc.
+
+---
+
+## Plan restant détaillé et ordonné
+
+### Phase 1 restante (MVP)
+
+#### 1. Réécriture server (axum gateway) — **EN COURS**
+
+**Fichier** : `server/src/server.rs` (remplacement complet)
+
+**Spécifications** (voir brief complet en `tmp_rovodev_brief_backend.txt`) :
+- `ServerConfig { bind: SocketAddr, token: Option<Secret>, cors_origins: Vec<String>, max_body_bytes: u64, log_prompts: bool }`
+- `app(state: ServerState) -> axum::Router` + `serve(cfg, router, sink, shutdown) -> Result<ServerHandle>`
+- Endpoints :
+  - `GET /health` (sans auth)
+  - `GET /v1/models` (format OpenAI list, source/modèle + alias)
+  - `POST /v1/chat/completions` (stream + non-stream, tools, wire OpenAI → ChatRequest → wire OpenAI)
+  - `POST /v1/embeddings`
+- **Middleware** : Bearer auth (optionnelle), constante en temps, refuser non-loopback sans token
+- **Erreurs** : Format OpenAI
+- **Tests** : intégration avec faux provider, non-stream, stream complet, tool call streamé, alias, model_not_found, 401/OK, 413, fallback
+
+**Critère terminé** : `cargo build -p confluo-server`, `cargo clippy -p confluo-server -- -D warnings`, `cargo test -p confluo-server` passent.
+
+#### 2. Réécriture CLI (clap) — Suit server
+
+**Fichier** : `cli/src/main.rs` (remplacement complet)
+
+**Sous-commandes** (voir brief en `tmp_rovodev_brief_backend.txt`) :
+- `serve [--port] [--bind]` → store + keyring + bootstrap + server ; Ctrl+C gracieux
+- `models` → liste source/modèle, type, badges
+- `chat <model> [prompt]` → streaming stdout, stdin si absent
+- `providers {list|add|remove|test}` → gestion
+- `alias {list|set|rm}` → alias
+- `token {show-status|regenerate}` → token serveur
+
+**Critère terminé** : `cargo build -p confluo-cli`, `cargo test -p confluo-cli`, `confluo serve` lance le serveur sans erreur.
+
+#### 3. Frontend React (app/) — Suit server+CLI opérationnels
+
+**Fichiers** : Réécriture `app/package.json`, `app/vite.config.ts`, `app/tsconfig.json`, tous fichiers `app/src/**` sauf `app/src/lib/contract.ts`.
+
+**Stack** : npm, Vite, React 19, TS strict, Tailwind v4, shadcn/ui (local), Zustand, TanStack Query, react-markdown+gfm+KaTeX, highlight.js, cmdk, i18n (fr/en).
+
+**Écrans Phase 1** :
+- **Sidebar** : nouvelle conv, recherche FTS (debounce), épinglées+récentes, menu renommer/épingler/exporter/supprimer
+- **Chat** : Markdown GFM+KaTeX, blocs code copyable, bloc Réflexion repliable, cartes tool_use/tool_result, erreurs lisibles, arbre (< 2/3 >, régénérer, copier)
+- **Streaming** : tampon deltas → requestAnimationFrame, auto-scroll, Stop/Échap
+- **Composer** : textarea auto-hauteur, sélecteur modèle intégré (popover, search, groupes Cloud/Local, badges)
+- **Onboarding** : si aucun modèle
+- **Réglages** (dialog) : Providers (edit/test), Apparence (thème, accent, polices, densité), Serveur (URL, port, token)
+- **Palette Ctrl+K** : nouvelle conv, recherche, changer modèle, réglages, basculer thème
+- **Thème** : tokens CSS, sombre défaut, accent #f2622e
+
+**Couche IPC** : `src/lib/api.ts` (invoke/listen typés) + mock backend en mémoire `src/lib/mock.ts` (hors Tauri : window.__TAURI_INTERNALS__ absent).
+
+**Tests** : Vitest, rendu Markdown, utilitaires arbre, tampon streaming, mock api.
+
+**Critère terminé** : `npm --prefix app run build`, `npm --prefix app run lint`, `npm --prefix app run typecheck`, `npm --prefix app run test` passent ; lancement en `npm --prefix app run dev` ; vérif visuelle fonctionnelle.
+
+#### 4. Tauri sidecar app/src-tauri
+
+**Fichier** : À créer (Tauri 2 config, capabilities minimales)
+
+**Rôle** : Wrapper Tauri autour du frontend, intégration avec le serveur local via IPC.
+
+**Critère terminé** : `npm --prefix app run tauri dev` lance l'app ; `npm --prefix app run tauri build` produit un installeur MSI/NSIS sans erreur.
+
+#### 5. Vérification visuelle et commit Phase 1
+
+- Lancer server + app ensemble
+- Tester : conversation, streaming, changement modèle, recherche, alias, réglages
+- Si tout fonctionne : `git commit -m "feat: Phase 1 MVP (server, cli, frontend, app)" --co-authored-by="..."`
+
+---
+
+### Phases 2-4 (résumé d'après PROMPT.md)
+
+- **Phase 2** : llama.cpp sidecar, gestionnaire GGUF (Hugging Face), import Ollama, détection GPU/CPU/RAM, Gemini+OpenRouter
+- **Phase 3** : Client MCP complet (stdio+HTTP), Projects, Artifacts (iframe sandboxée), pièces jointes, arbre versions, comparaison côte à côte, vision locale
+- **Phase 4** : RAG local, whisper.cpp, exécution code en sandbox, API Ollama-compatible, Azure/Bedrock/Vertex, updater signé, mode privacy
+
+---
+
+## Procédure de reprise pas à pas
+
+### 1. Vérifier l'état actuel
+
+```powershell
+$ErrorActionPreference='Continue'
+cd C:\Users\The Konqueror\Documents\projets\Lavaley-cli\confluo
+
+# État git
+git status
+git log --oneline -n 5
+
+# Tests crates vertes
+cmd /c "cargo test --workspace --lib 2>&1" | Select-Object -Last 50
+
+# Erreurs compilation server
+cmd /c "cargo build -p confluo-server 2>&1" | Select-Object -Last 100
+```
+
+### 2. Reprendre une crate à moitié faite
+
+**Si server/cli sont bloquants** :
+1. Lire le brief correspondant : `type tmp_rovodev_brief_backend.txt`
+2. Lire le skill d'architecture : `.claude/skills/hub-openai-gateway/SKILL.md` (server), ou `.claude/skills/hub-provider-adapter/SKILL.md` (providers)
+3. Réécrire le fichier .rs complet (ne pas patcher ligne par ligne)
+4. Après chaque changement : `cargo fmt -p <crate>`, `cargo clippy -p <crate> -- -D warnings`, `cargo test -p <crate>`
+5. Committer : `git -c user.name="Confluo Dev" -c user.email="dev@confluo.local" commit -m "feat(server): .."`
+
+**Si app frontend bloque** :
+1. Lire `.claude/skills/hub-chat-ui/SKILL.md`
+2. `cd app && npm install` (sinon npm link @tauri-apps/api si déjà installé dans sibling)
+3. Réécrire composants React par étape (Sidebar → Chat → Composer → Réglages)
+4. `npm run lint`, `npm run typecheck`, `npm run test`, `npm run build`
+
+### 3. Format des briefs (spécifications complètes conservées)
+
+Les 4 fichiers `tmp_rovodev_brief_*.txt` contiennent les spécifications détaillées et RESTENT VALABLES comme source de vérité pour chaque tâche :
+- `tmp_rovodev_brief_common.txt` : contexte, règles, versions crates
+- `tmp_rovodev_brief_providers.txt` : adapter OpenAI-compat, Anthropic, Ollama (TÂCHE A)
+- `tmp_rovodev_brief_backend.txt` : store, server, cli (TÂCHE B, EN COURS)
+- `tmp_rovodev_brief_frontend.txt` : app React (TÂCHE C)
+
+---
+
+## Journal (Append-Only)
+
+**Protocole** : L'agent principal ajoute une entrée à chaque étape terminée ou échouée. JAMAIS réécrire les entrées passées. Format : `- [AAAA-MM-JJ HH:MM] <étape> — <résultat> — <prochaine action>`.
+
+- [2026-12-14 12:00] **Cadrage initial** — Réponses utilisateur : fichiers complets, dépôt local, clients test (free-pi-cli, rovodev), GPU détection auto, apparence sombre+accent, sous-agents backend/frontend — **Phase 1 lancée**
+
+- [2026-12-14 12:15] **Init dépôt et workspace** — Git init, Cargo.toml workspace, core/providers/store/server/cli/app créés — **Prêt pour sous-agents**
+
+- [2026-12-14 12:30] **Commit core (confluo-core)** — 24 tests (messages, chunks, errors, models, provider trait, router, secrets, redaction), aebf40b — **Vert, prêt pour providers**
+
+- [2026-12-14 12:45] **Commit providers (confluo-providers)** — 27 tests (OpenAI, Anthropic, Ollama, OpenAI-compat, SSE/NDJSON, wiremock contracts), ae09995 — **Vert, prêt pour store**
+
+- [2026-12-14 13:00] **Commit store (confluo-store)** — 14 tests (arbre messages, FTS5, secrets keyring, settings, bootstrap, Ollama default), 006b600 — **Vert, Phase 1 core prêt**
+
+- [2026-12-14 13:30] **Tentative sous-agents parallèles** — 3 agents lancés (store, server, cli, frontend) simultanément. ÉCHEC : server/cli = 10 erreurs, app = npm install timeout, dépassement itérations — **Leçon : agent principal écrit crate par crate, moins d'itérations, code compilable**
+
+- [2026-12-14 12:50] **Réécriture store par agent principal** — Contrat IPC figé, Store::open, arbre complet, FTS5, secrets keyring, bootstrap::build_router/reload_router/seed_defaults avec Ollama par défaut, 14 tests — **006b600 vert**
+
+- [2026-12-14 12:55] **En cours : réécriture server** — axum gateway, 10 erreurs de compilation dues à code incomplet du sous-agent. À corriger : streaming Body, auth, response building, error handling. Brief complet en tmp_rovodev_brief_backend.txt — **À faire : corriger tous les types, tester, puis CLI**
+
+- [2026-12-14 12:58] **Rédaction HANDOFF.md** — État complet restauré, briefs conservés, Phase 1 restante détaillée (server→cli→app→src-tauri→vérif), pièges environment, procédure reprise — **Prêt pour agent suivant**
+
+---
+
+**Fin du rapport. À relire en cas d'interruption.**
+- [2026-12-14 13:05] server réécrit (agent principal) : server/src/{lib.rs (ServerConfig, ServerError, serve -> ServerHandle{addr, base_url, shutdown}), app.rs (routes /, /health, /v1/models, /v1/chat/completions stream+non-stream, /v1/embeddings ; auth Bearer ct_eq ; CORS AllowOrigin::list ; DefaultBodyLimit ; SSE keep-alive 15 s ; Recorder cancelled au drop), wire.rs (parse_chat, completion_json, chunk_json, error_json + tests), sink.rs (RequestSink, RequestLog, NoopSink)} — compilation clippy en cours — ensuite : tests d'intégration server/tests/gateway.rs (faux provider, port 0, reqwest), puis cli.
+- [2026-12-14 13:05] Correction : la remarque du rapport initial sur edition 2024 est fausse (edition 2024 valide depuis Rust 1.85) — rien à changer.
+- [2026-12-14 13:10] server ✅ commit fc573ce — 11 tests (3 unit wire + 8 intégration gateway : non-stream, stream+usage+[DONE], tool call streamé, alias+fallback, erreurs format OpenAI dont erreur en cours de flux, auth token, 413, bind non-loopback refusé, port occupé) — ensuite : réécrire cli (serve, models, chat, providers, alias, token) en s'appuyant sur confluo_store::{Store, KeyringSecretStore, build_router, default_data_dir} et confluo_server::serve.

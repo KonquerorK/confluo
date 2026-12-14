@@ -571,11 +571,15 @@ dependencies = [
  "anyhow",
  "clap",
  "confluo-core",
+ "confluo-providers",
  "confluo-server",
  "confluo-store",
+ "futures",
+ "serde_json",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

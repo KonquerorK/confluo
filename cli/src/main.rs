@@ -1,245 +1,502 @@
-use anyhow::Result;
-use clap::{Parser, Subcommand};
-use confluo_core::Secret;
-use confluo_server::{ServerConfig, app};
-use confluo_store::{KeyringSecretStore, Store, default_data_dir, paths::db_path};
-use std::net::SocketAddr;
+//! CLI `confluo`. Sortie standard réservée aux résultats ; logs sur stderr
+//! (redactés).
+#![allow(clippy::print_stdout, clippy::print_stderr)]
+
+use std::io::{IsTerminal, Read, Write};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
-use tracing_subscriber;
 
-#[derive(Parser)]
-#[command(name = "confluo")]
-#[command(about = "Client IA multi-provider")]
-struct Args {
+use anyhow::{Context, Result, bail};
+use clap::{Parser, Subcommand, ValueEnum};
+use confluo_core::redact::RedactingMakeWriter;
+use confluo_core::{ChatChunk, ChatRequest, Message, ModelRef, Secret};
+use confluo_providers::{ProviderConfig, ProviderKind, build_provider};
+use confluo_server::{RequestLog, RequestSink, ServerConfig};
+use confluo_store::{
+    KeyringSecretStore, RequestRecord, SERVER_TOKEN_ACCOUNT, SecretStore, Store, build_router,
+    db_path, default_data_dir, provider_account,
+};
+use futures::StreamExt;
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "confluo",
+    version,
+    about = "Confluo : toutes vos sources d'IA, une seule API locale"
+)]
+struct Cli {
+    /// Dossier de données (sinon CONFLUO_DATA_DIR ou le dossier applicatif).
+    #[arg(long, global = true)]
+    data_dir: Option<std::path::PathBuf>,
     #[command(subcommand)]
-    command: Commands,
+    command: Command,
 }
 
-#[derive(Subcommand)]
-enum Commands {
-    /// Lancer le serveur local
+#[derive(Subcommand, Debug)]
+enum Command {
+    /// Démarre le serveur local compatible OpenAI.
     Serve {
-        /// Port d'écoute
-        #[arg(short, long, default_value = "11500")]
-        port: u16,
-
-        /// Adresse de binding
-        #[arg(short, long, default_value = "127.0.0.1")]
-        bind: String,
+        #[arg(long)]
+        port: Option<u16>,
+        /// Adresse d'écoute (127.0.0.1 par défaut ; autre adresse = token requis).
+        #[arg(long)]
+        bind: Option<IpAddr>,
     },
-
-    /// Lister les modèles
+    /// Liste les modèles de toutes les sources (`source/modèle`).
     Models,
-
-    /// Chat avec un modèle
+    /// Envoie un message et affiche la réponse en streaming.
     Chat {
-        /// Modèle à utiliser
+        /// Modèle (`source/modèle`, alias ou nom local).
         model: String,
-
-        /// Prompt
-        #[arg(default_value = None)]
-        prompt: Option<String>,
+        /// Message (lu sur l'entrée standard si absent).
+        prompt: Vec<String>,
+        #[arg(long)]
+        system: Option<String>,
+        /// Affiche aussi le raisonnement (stderr).
+        #[arg(long)]
+        thinking: bool,
     },
-
-    /// Gérer les providers
+    /// Gère les providers.
     #[command(subcommand)]
-    Providers(ProviderCommand),
-
-    /// Gérer les aliases
+    Providers(ProvidersCmd),
+    /// Gère les alias (`fast`, `smart`…).
     #[command(subcommand)]
-    Alias(AliasCommand),
-
-    /// Gérer le token du serveur
+    Alias(AliasCmd),
+    /// Token du serveur local.
     #[command(subcommand)]
-    Token(TokenCommand),
+    Token(TokenCmd),
 }
 
-#[derive(Subcommand)]
-enum ProviderCommand {
-    /// Lister les providers
+#[derive(Subcommand, Debug)]
+enum ProvidersCmd {
     List,
-
-    /// Ajouter un provider
     Add {
         #[arg(long)]
         id: String,
+        #[arg(long, value_enum)]
+        kind: KindArg,
         #[arg(long)]
-        kind: String,
+        name: Option<String>,
         #[arg(long)]
+        base_url: Option<String>,
+        /// Serveur local (pour openai-compatible : LM Studio, llama.cpp…).
+        #[arg(long)]
+        local: bool,
+        /// Lit la clé API sur l'entrée standard (jamais en argument).
+        #[arg(long)]
+        api_key_stdin: bool,
+    },
+    Remove {
+        id: String,
+    },
+    Test {
+        id: String,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum AliasCmd {
+    List,
+    /// `confluo alias set smart anthropic/claude-sonnet-4-5 ollama/llama3.1`
+    Set {
+        name: String,
+        targets: Vec<String>,
+    },
+    Rm {
         name: String,
     },
-
-    /// Supprimer un provider
-    Remove { id: String },
-
-    /// Tester un provider
-    Test { id: String },
 }
 
-#[derive(Subcommand)]
-enum AliasCommand {
-    /// Lister les aliases
-    List,
-
-    /// Enregistrer un alias
-    Set { name: String, targets: Vec<String> },
-
-    /// Supprimer un alias
-    Rm { name: String },
-}
-
-#[derive(Subcommand)]
-enum TokenCommand {
-    /// Afficher le statut du token
-    ShowStatus,
-
-    /// Régénérer le token
+#[derive(Subcommand, Debug)]
+enum TokenCmd {
+    Status,
+    /// Génère un nouveau token (affiché une seule fois).
     Regenerate,
+    Delete,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug)]
+enum KindArg {
+    Openai,
+    Anthropic,
+    Ollama,
+    OpenaiCompatible,
+}
+
+impl From<KindArg> for ProviderKind {
+    fn from(k: KindArg) -> Self {
+        match k {
+            KindArg::Openai => ProviderKind::OpenAi,
+            KindArg::Anthropic => ProviderKind::Anthropic,
+            KindArg::Ollama => ProviderKind::Ollama,
+            KindArg::OpenaiCompatible => ProviderKind::OpenAiCompatible,
+        }
+    }
+}
+
+fn init_logging() {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+        tracing_subscriber::EnvFilter::new("warn,confluo=info,confluo_server=info")
+    });
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(RedactingMakeWriter::new(std::io::stderr))
+        .with_target(false)
+        .try_init();
+}
+
+/// Token aléatoire (2 × UUID v4 = 244 bits d'aléa).
+fn new_token() -> String {
+    format!(
+        "cfl_{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
+fn read_stdin_line(what: &str) -> Result<String> {
+    if std::io::stdin().is_terminal() {
+        eprint!("{what} : ");
+        let _ = std::io::stderr().flush();
+    }
+    let mut s = String::new();
+    std::io::stdin()
+        .read_line(&mut s)
+        .context("lecture de l'entrée standard")?;
+    Ok(s.trim().to_string())
+}
+
+/// Journalise les requêtes du serveur dans la base (asynchrone, sans bloquer).
+struct StoreSink(Store);
+
+impl RequestSink for StoreSink {
+    fn record(&self, log: RequestLog) {
+        let store = self.0.clone();
+        tokio::spawn(async move {
+            let rec = RequestRecord {
+                id: uuid::Uuid::now_v7().to_string(),
+                ts: confluo_store::db::now(),
+                source: log.source,
+                model: log.model,
+                input_tokens: log.input_tokens,
+                output_tokens: log.output_tokens,
+                latency_ms: Some(log.latency_ms),
+                status: log.status,
+                error_redacted: log.error,
+                client: log.client,
+            };
+            if let Err(e) = store.log_request(&rec).await {
+                tracing::warn!(error = %e, "journal des requêtes indisponible");
+            }
+        });
+    }
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::from_default_env()
-                .add_directive("confluo=debug".parse()?),
-        )
-        .init();
-
-    let args = Args::parse();
-
-    let data_dir = default_data_dir();
-    let db_path = db_path(&data_dir);
-    let store = Store::open(&db_path).await?;
+    init_logging();
+    let cli = Cli::parse();
+    let data_dir = cli.data_dir.clone().unwrap_or_else(default_data_dir);
+    let store = Store::open(&db_path(&data_dir))
+        .await
+        .with_context(|| format!("ouverture de la base dans {}", data_dir.display()))?;
     let secrets = KeyringSecretStore;
 
-    match args.command {
-        Commands::Serve { port, bind } => serve_command(&store, &secrets, &bind, port).await?,
-        Commands::Models => models_command(&store, &secrets).await?,
-        Commands::Chat { model, prompt } => chat_command(&store, &secrets, &model, prompt).await?,
-        Commands::Providers(cmd) => providers_command(&store, &secrets, cmd).await?,
-        Commands::Alias(cmd) => alias_command(&store, cmd).await?,
-        Commands::Token(cmd) => token_command(&store, &secrets, cmd).await?,
+    match cli.command {
+        Command::Serve { port, bind } => serve(store, &secrets, port, bind).await,
+        Command::Models => models(&store, &secrets).await,
+        Command::Chat {
+            model,
+            prompt,
+            system,
+            thinking,
+        } => chat(&store, &secrets, model, prompt, system, thinking).await,
+        Command::Providers(cmd) => providers(&store, &secrets, cmd).await,
+        Command::Alias(cmd) => alias(&store, cmd).await,
+        Command::Token(cmd) => token(&secrets, cmd).await,
     }
-
-    Ok(())
 }
 
-async fn serve_command(
-    store: &Store,
-    secrets: &dyn confluo_store::SecretStore,
-    bind: &str,
-    port: u16,
+async fn serve(
+    store: Store,
+    secrets: &dyn SecretStore,
+    port: Option<u16>,
+    bind: Option<IpAddr>,
 ) -> Result<()> {
-    let bind_addr: SocketAddr = format!("{}:{}", bind, port).parse()?;
-
-    store.cancel_dangling_streaming().await?;
-    let router = confluo_store::build_router(store, secrets, false).await?;
-
+    let settings = store.get_settings().await?;
+    let router = build_router(&store, secrets).await?;
+    let token: Option<Secret> =
+        if settings.server.require_token || bind.is_some_and(|b| !b.is_loopback()) {
+            let t = secrets.get(SERVER_TOKEN_ACCOUNT).await?;
+            if t.is_none() {
+                bail!("token requis mais absent : lancez `confluo token regenerate`");
+            }
+            t
+        } else {
+            None
+        };
     let cfg = ServerConfig {
-        bind: bind_addr,
-        token: None,
-        cors_origins: vec![],
-        max_body_bytes: 32 * 1024 * 1024,
-        log_prompts: false,
+        bind: SocketAddr::new(
+            bind.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+            port.unwrap_or(settings.server.port),
+        ),
+        token,
+        cors_origins: settings.server.cors_origins.clone(),
+        log_prompts: settings.server.log_prompts,
+        ..Default::default()
     };
-
-    let sink = Arc::new(confluo_server::request_sink::NoOpRequestSink);
-    let _handle = confluo_server::serve(cfg, router, sink, tokio::signal::ctrl_c()).await?;
-
-    println!("Serveur lancé sur http://{}:{}", bind, port);
-
-    // Garder le serveur actif
-    loop {
-        tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+    let handle = confluo_server::serve(cfg, router.clone(), Arc::new(StoreSink(store))).await?;
+    println!("Confluo écoute sur {}", handle.base_url());
+    println!(
+        "  Clients OpenAI : base_url = {}  (modèles : `confluo models`)",
+        handle.base_url()
+    );
+    if router.local_only() {
+        println!("  Mode confidentialité actif : sources locales uniquement.");
     }
-}
-
-async fn models_command(store: &Store, secrets: &dyn confluo_store::SecretStore) -> Result<()> {
-    let router = confluo_store::build_router(store, secrets, false).await?;
-    let models = router.list_models();
-
-    println!("Modèles disponibles:");
-    for model in models {
-        println!("  - {}", model.id);
-    }
-
+    tokio::signal::ctrl_c().await.context("attente de Ctrl+C")?;
+    println!("Arrêt…");
+    handle.shutdown().await;
     Ok(())
 }
 
-async fn chat_command(
-    _store: &Store,
-    _secrets: &dyn confluo_store::SecretStore,
-    _model: &str,
-    _prompt: Option<String>,
-) -> Result<()> {
-    println!("Chat non implémenté pour cette session");
+async fn models(store: &Store, secrets: &dyn SecretStore) -> Result<()> {
+    let router = build_router(store, secrets).await?;
+    let models = router.list_models().await;
+    if models.is_empty() {
+        println!(
+            "Aucun modèle disponible. Ajoutez un provider (`confluo providers add …`) ou démarrez Ollama."
+        );
+    }
+    for m in models {
+        let c = m.info.capabilities;
+        let badges: Vec<&str> = [
+            (c.vision, "vision"),
+            (c.tools, "outils"),
+            (c.reasoning, "raisonnement"),
+        ]
+        .into_iter()
+        .filter_map(|(on, b)| on.then_some(b))
+        .collect();
+        let kind = if m.kind.is_local() { "local" } else { "cloud" };
+        println!(
+            "{:<55} {:<6} {}",
+            m.reference.to_string(),
+            kind,
+            badges.join(", ")
+        );
+    }
+    for (name, targets) in router.aliases() {
+        let t: Vec<String> = targets.iter().map(ToString::to_string).collect();
+        println!("{name:<55} alias  → {}", t.join(" → "));
+    }
     Ok(())
 }
 
-async fn providers_command(
+async fn chat(
     store: &Store,
-    _secrets: &dyn confluo_store::SecretStore,
-    cmd: ProviderCommand,
+    secrets: &dyn SecretStore,
+    model: String,
+    prompt: Vec<String>,
+    system: Option<String>,
+    thinking: bool,
 ) -> Result<()> {
+    let text = if prompt.is_empty() {
+        let mut s = String::new();
+        std::io::stdin()
+            .read_to_string(&mut s)
+            .context("lecture de l'entrée standard")?;
+        s
+    } else {
+        prompt.join(" ")
+    };
+    if text.trim().is_empty() {
+        bail!("message vide");
+    }
+    let router = build_router(store, secrets).await?;
+    let req = ChatRequest {
+        model,
+        system,
+        messages: vec![Message::user(text)],
+        ..Default::default()
+    };
+    let (mref, mut stream) = router.chat_stream(req).await?;
+    eprintln!("[{mref}]");
+    let mut out = std::io::stdout();
+    while let Some(item) = stream.next().await {
+        match item? {
+            ChatChunk::TextDelta { text } => {
+                out.write_all(text.as_bytes())?;
+                out.flush()?;
+            }
+            ChatChunk::ThinkingDelta { text } if thinking => eprint!("{text}"),
+            ChatChunk::Usage { usage } => eprintln!(
+                "\n[tokens : {} entrée, {} sortie]",
+                usage.input_tokens, usage.output_tokens
+            ),
+            _ => {}
+        }
+    }
+    println!();
+    Ok(())
+}
+
+async fn providers(store: &Store, secrets: &dyn SecretStore, cmd: ProvidersCmd) -> Result<()> {
     match cmd {
-        ProviderCommand::List => {
-            let providers = store.list_providers().await?;
-            println!("Providers:");
-            for p in providers {
-                println!("  - {} ({})", p.id, p.kind);
+        ProvidersCmd::List => {
+            for p in store.list_providers().await? {
+                let key = secrets
+                    .get(&provider_account(&p.id))
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some();
+                println!(
+                    "{:<16} {:<18} {:<8} clé:{:<4} {}",
+                    p.id,
+                    format!("{:?}", p.kind),
+                    if p.enabled { "actif" } else { "inactif" },
+                    if key { "oui" } else { "non" },
+                    p.effective_base_url().unwrap_or_default()
+                );
             }
         }
-        ProviderCommand::Add { id, kind, name } => {
-            println!("Ajout du provider {} ({}, {})", id, kind, name);
+        ProvidersCmd::Add {
+            id,
+            kind,
+            name,
+            base_url,
+            local,
+            api_key_stdin,
+        } => {
+            let kind: ProviderKind = kind.into();
+            let cfg = ProviderConfig {
+                display_name: name.unwrap_or_else(|| id.clone()),
+                id,
+                kind,
+                base_url,
+                headers: Default::default(),
+                enabled: true,
+                local: local || kind == ProviderKind::Ollama,
+            };
+            cfg.validate()?;
+            if api_key_stdin {
+                let key = read_stdin_line("Clé API")?;
+                if key.is_empty() {
+                    bail!("clé vide");
+                }
+                secrets.set(&provider_account(&cfg.id), &key).await?;
+            } else if kind.needs_api_key() {
+                eprintln!("Attention : ce provider exige une clé. Relancez avec --api-key-stdin.");
+            }
+            store.save_provider(&cfg).await?;
+            println!("Provider « {} » enregistré.", cfg.id);
         }
-        ProviderCommand::Remove { id } => {
+        ProvidersCmd::Remove { id } => {
             store.delete_provider(&id).await?;
-            println!("Provider {} supprimé", id);
+            secrets.delete(&provider_account(&id)).await?;
+            println!("Provider « {id} » supprimé (clé effacée du trousseau).");
         }
-        ProviderCommand::Test { id } => {
-            println!("Test du provider {}", id);
-        }
-    }
-
-    Ok(())
-}
-
-async fn alias_command(store: &Store, cmd: AliasCommand) -> Result<()> {
-    match cmd {
-        AliasCommand::List => {
-            let aliases = store.list_aliases().await?;
-            println!("Aliases:");
-            for (name, targets) in aliases {
-                println!("  - {} => {:?}", name, targets);
+        ProvidersCmd::Test { id } => {
+            let cfg = store.get_provider(&id).await?;
+            let key = secrets.get(&provider_account(&id)).await?;
+            let p = build_provider(&cfg, key)?;
+            match p.list_models().await {
+                Ok(m) => println!("OK : {} modèle(s) disponible(s) chez « {id} ».", m.len()),
+                Err(e) => bail!("échec : {e}"),
             }
         }
-        AliasCommand::Set { name, targets } => {
-            store.set_alias(&name, &targets).await?;
-            println!("Alias {} enregistré", name);
-        }
-        AliasCommand::Rm { name } => {
-            store.delete_alias(&name).await?;
-            println!("Alias {} supprimé", name);
-        }
     }
-
     Ok(())
 }
 
-async fn token_command(
-    _store: &Store,
-    _secrets: &dyn confluo_store::SecretStore,
-    cmd: TokenCommand,
-) -> Result<()> {
+async fn alias(store: &Store, cmd: AliasCmd) -> Result<()> {
     match cmd {
-        TokenCommand::ShowStatus => {
-            println!("Token non configuré");
+        AliasCmd::List => {
+            for (name, targets) in store.list_aliases().await? {
+                let t: Vec<String> = targets.iter().map(ToString::to_string).collect();
+                println!("{name:<16} → {}", t.join(" → "));
+            }
         }
-        TokenCommand::Regenerate => {
-            println!("Régénération du token");
+        AliasCmd::Set { name, targets } => {
+            let refs = targets
+                .iter()
+                .map(|t| {
+                    t.parse::<ModelRef>()
+                        .map_err(|e| anyhow::anyhow!("{t} : {e}"))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            store.set_alias(&name, &refs).await?;
+            println!("Alias « {name} » enregistré.");
+        }
+        AliasCmd::Rm { name } => {
+            store.delete_alias(&name).await?;
+            println!("Alias « {name} » supprimé.");
         }
     }
-
     Ok(())
+}
+
+async fn token(secrets: &dyn SecretStore, cmd: TokenCmd) -> Result<()> {
+    match cmd {
+        TokenCmd::Status => {
+            let has = secrets.get(SERVER_TOKEN_ACCOUNT).await?.is_some();
+            println!(
+                "Token du serveur : {}",
+                if has { "configuré" } else { "absent" }
+            );
+        }
+        TokenCmd::Regenerate => {
+            let t = new_token();
+            secrets.set(SERVER_TOKEN_ACCOUNT, &t).await?;
+            println!("{t}");
+            eprintln!("Token enregistré dans le trousseau. Il ne sera plus affiché.");
+        }
+        TokenCmd::Delete => {
+            secrets.delete(SERVER_TOKEN_ACCOUNT).await?;
+            println!("Token supprimé.");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn cli_definition_is_valid() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn parses_commands() {
+        let c = Cli::try_parse_from(["confluo", "chat", "ollama/llama3.1", "bonjour", "toi"])
+            .expect("parse");
+        assert!(
+            matches!(c.command, Command::Chat { ref model, ref prompt, .. } if model == "ollama/llama3.1" && prompt.len() == 2)
+        );
+        let c = Cli::try_parse_from([
+            "confluo",
+            "providers",
+            "add",
+            "--id",
+            "groq",
+            "--kind",
+            "openai-compatible",
+            "--base-url",
+            "https://api.groq.com/openai/v1",
+        ])
+        .expect("parse");
+        assert!(matches!(
+            c.command,
+            Command::Providers(ProvidersCmd::Add {
+                kind: KindArg::OpenaiCompatible,
+                ..
+            })
+        ));
+        assert!(Cli::try_parse_from(["confluo", "serve", "--port", "abc"]).is_err());
+        assert!(new_token().len() > 60);
+    }
 }
