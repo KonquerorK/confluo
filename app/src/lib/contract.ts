@@ -139,6 +139,9 @@ export interface AppearanceSettings {
   /** px */
   fontSize: number;
   density: Density;
+  /** Palette de tons (graphite, minuit, foret, oled, porcelaine, sable, brume). */
+  palette: string;
+  animations: boolean;
 }
 
 export interface ServerSettings {
@@ -156,6 +159,15 @@ export interface AppSettings {
   privacyMode: boolean;
   sendOnEnter: boolean;
   defaultModel: string | null;
+}
+
+export type IntegrationId = "free-pi" | "pi";
+
+export interface IntegrationInfo {
+  id: IntegrationId;
+  configPath: string;
+  detected: boolean;
+  configured: boolean;
 }
 
 export interface ServerStatus {
@@ -199,6 +211,9 @@ export interface Commands {
   server_status: [Record<string, never>, ServerStatus];
   /** Renvoie le nouveau token UNE seule fois pour affichage/copie. */
   regenerate_server_token: [Record<string, never>, string];
+  list_integrations: [Record<string, never>, IntegrationInfo[]];
+  /** Écrit le fournisseur `confluo` dans la config du client (sauvegarde .bak). */
+  configure_integration: [{ id: string }, IntegrationInfo];
 }
 
 // ---------- Événements ----------

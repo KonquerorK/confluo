@@ -71,7 +71,7 @@ function Item({
   return (
     <div
       className={cn(
-        "group relative flex h-8 items-center rounded-[var(--radius)] text-[0.88rem]",
+        "cf-enter group relative flex h-8 items-center rounded-[var(--radius)] text-[0.88rem] transition-colors duration-150",
         active ? "bg-hover text-fg" : "text-muted hover:bg-hover/60 hover:text-fg",
       )}
     >
@@ -97,7 +97,7 @@ function Item({
           <MenuTrigger asChild>
             <button
               type="button"
-              className="mr-1 rounded p-1 text-faint opacity-0 group-hover:opacity-100 hover:text-fg focus:opacity-100 data-[state=open]:opacity-100"
+              className="cf-press mr-1 rounded p-1 text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-fg focus:opacity-100 data-[state=open]:opacity-100"
               aria-label={t("sidebar.actions")}
             >
               <MoreHorizontal className="size-4" />
@@ -188,8 +188,8 @@ export function Sidebar() {
         </Button>
       </div>
       <div className="px-2 pb-2">
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
+        <div className="group/search relative">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint transition-colors duration-200 group-focus-within/search:text-accent" />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -212,7 +212,7 @@ export function Sidebar() {
         <button
           type="button"
           onClick={() => openSettings("server")}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded px-1.5 py-1 text-left text-[0.78rem] text-muted hover:bg-hover hover:text-fg"
+          className="cf-press flex min-w-0 flex-1 items-center gap-2 rounded px-1.5 py-1 text-left text-[0.78rem] text-muted hover:bg-hover hover:text-fg"
           title={server.data?.url ?? undefined}
         >
           <span className={cn("size-1.5 shrink-0 rounded-full", running ? "bg-ok" : "bg-faint")} />

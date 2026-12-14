@@ -8,7 +8,8 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
         ref={ref}
         className={cn(
           "h-8 w-full rounded-[var(--radius)] border border-border bg-bg px-2.5 text-[0.9rem] text-fg",
-          "placeholder:text-faint focus:border-accent focus:outline-none disabled:opacity-50",
+          "placeholder:text-faint focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-soft)] focus:outline-none disabled:opacity-50",
+          "transition-[border-color,box-shadow] duration-200",
           className,
         )}
         {...props}
@@ -60,7 +61,8 @@ export function Select({
   return (
     <select
       className={cn(
-        "h-8 rounded-[var(--radius)] border border-border bg-bg px-2 text-[0.9rem] text-fg focus:border-accent focus:outline-none",
+        "h-8 rounded-[var(--radius)] border border-border bg-bg px-2 text-[0.9rem] text-fg focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-soft)] focus:outline-none",
+        "transition-[border-color,box-shadow] duration-200",
         className,
       )}
       {...props}

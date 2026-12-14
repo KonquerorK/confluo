@@ -35,8 +35,24 @@ if (!isTauri() && new URLSearchParams(window.location.search).has("demo")) {
     });
     useUi.getState().setActiveConversation(conv.id);
   })();
-  const tab = new URLSearchParams(window.location.search).get("settings");
+  const params = new URLSearchParams(window.location.search);
+  const tab = params.get("settings");
   if (tab) useUi.getState().openSettings(tab as SettingsTab);
+  if (params.has("context")) useUi.getState().setContextOpen(true);
+  const palette = params.get("palette");
+  const theme = params.get("theme");
+  if (palette || theme) {
+    void api.getSettings().then((s) =>
+      api.saveSettings({
+        ...s,
+        appearance: {
+          ...s.appearance,
+          palette: palette ?? s.appearance.palette,
+          theme: theme === "light" || theme === "dark" ? theme : s.appearance.theme,
+        },
+      }),
+    ).then(() => queryClient.invalidateQueries());
+  }
 }
 
 createRoot(root).render(

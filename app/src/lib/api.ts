@@ -83,4 +83,6 @@ export const api = {
   saveSettings: (settings: Args<"save_settings">["settings"]) => call("save_settings", { settings }),
   serverStatus: () => call("server_status", none),
   regenerateServerToken: () => call("regenerate_server_token", none),
+  listIntegrations: () => call("list_integrations", none),
+  configureIntegration: (id: string) => call("configure_integration", { id }),
 };

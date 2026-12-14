@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, KeyRound, Monitor, Moon, Palette, Plug, Server, Shield, SlidersHorizontal, Sun } from "lucide-react";
+import { Blocks, Check, Copy, KeyRound, Monitor, Moon, Palette, Plug, Server, Shield, SlidersHorizontal, Sun } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, toAppError } from "@/lib/api";
@@ -9,8 +9,11 @@ import {
   FONT_SIZE_MIN,
   isHexColor,
   MONO_FONTS,
+  PALETTES,
+  paletteId,
   UI_FONTS,
 } from "@/lib/appearance";
+import type { Dict } from "@/i18n/fr";
 import type { AppSettings, AppearanceSettings } from "@/lib/contract";
 import { keys, useModels, useSaveSettings, useServerStatus, useSettings } from "@/lib/queries";
 import { useUi, type SettingsTab } from "@/lib/store";
@@ -18,7 +21,10 @@ import { cn, copyText } from "@/lib/utils";
 import { Button } from "../ui/button";
 import { Field, Input, Select } from "../ui/input";
 import { Dialog, DialogContent, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/overlay";
+import { IntegrationsTab } from "./IntegrationsTab";
 import { ProvidersTab } from "./ProvidersTab";
+
+type PaletteKey = keyof Dict["appearance"]["palettes"];
 
 type Update = (fn: (s: AppSettings) => AppSettings) => void;
 
@@ -43,7 +49,7 @@ function Segmented<T extends string>({
           aria-checked={o.value === value}
           onClick={() => onChange(o.value)}
           className={cn(
-            "flex items-center gap-1.5 rounded px-2.5 py-1 text-[0.82rem] [&_svg]:size-3.5",
+            "cf-press flex items-center gap-1.5 rounded px-2.5 py-1 text-[0.82rem] [&_svg]:size-3.5",
             o.value === value ? "bg-surface-2 text-fg shadow-sm" : "text-muted hover:text-fg",
           )}
         >
@@ -139,6 +145,36 @@ function AppearanceTab({ s, update }: { s: AppSettings; update: Update }) {
           ]}
         />
       </Field>
+      <Field label={t("appearance.palette")} hint={t("appearance.paletteHint")} stacked>
+        <div role="radiogroup" aria-label={t("appearance.palette")} className="grid grid-cols-3 gap-2">
+          {PALETTES.map((p) => {
+            const light = typeof document !== "undefined" && document.documentElement.dataset.theme === "light";
+            const [bg, surface, tone2, tone3] = light ? p.light : p.dark;
+            const selected = paletteId(a.palette) === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => set({ palette: p.id })}
+                className={cn(
+                  "cf-press flex items-center gap-2.5 rounded-[var(--radius)] border p-1.5 text-left text-[0.84rem] hover:border-border-strong",
+                  selected ? "border-accent bg-accent-soft text-fg" : "border-border text-muted",
+                )}
+              >
+                <span className="relative h-8 w-14 shrink-0 overflow-hidden rounded border border-black/15" style={{ background: bg }}>
+                  <span className="absolute inset-y-0 right-0 w-5" style={{ background: surface }} />
+                  <span className="absolute bottom-1.5 left-1.5 size-2.5 rounded-full" style={{ background: a.accent }} />
+                  <span className="absolute bottom-1.5 left-[1.1rem] size-2.5 rounded-full" style={{ background: tone2 }} />
+                  <span className="absolute bottom-1.5 left-[1.85rem] size-2.5 rounded-full" style={{ background: tone3 }} />
+                </span>
+                <span className="truncate">{t(`appearance.palettes.${p.id as PaletteKey}`)}</span>
+              </button>
+            );
+          })}
+        </div>
+      </Field>
       <Field label={t("appearance.accent")} hint={t("appearance.accentHint")} stacked>
         <div className="flex flex-wrap items-center gap-2">
           {ACCENTS.map((c) => (
@@ -211,6 +247,13 @@ function AppearanceTab({ s, update }: { s: AppSettings; update: Update }) {
             { value: "compact", label: t("appearance.compact") },
             { value: "comfortable", label: t("appearance.comfortable") },
           ]}
+        />
+      </Field>
+      <Field label={t("appearance.animations")} hint={t("appearance.animationsHint")}>
+        <Switch
+          checked={a.animations}
+          onCheckedChange={(animations) => set({ animations })}
+          aria-label={t("appearance.animations")}
         />
       </Field>
       <div className="mt-4 rounded-[var(--radius)] border border-border bg-surface-2 p-3">
@@ -357,6 +400,7 @@ const TABS: { id: SettingsTab; icon: ReactNode }[] = [
   { id: "providers", icon: <Plug /> },
   { id: "appearance", icon: <Palette /> },
   { id: "server", icon: <Server /> },
+  { id: "integrations", icon: <Blocks /> },
   { id: "privacy", icon: <Shield /> },
 ];
 
@@ -411,6 +455,9 @@ export function SettingsDialog() {
                 </TabsContent>
                 <TabsContent value="server">
                   <ServerTab s={settings} update={update} />
+                </TabsContent>
+                <TabsContent value="integrations">
+                  <IntegrationsTab />
                 </TabsContent>
                 <TabsContent value="privacy">
                   <PrivacyTab s={settings} update={update} />

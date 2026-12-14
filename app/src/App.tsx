@@ -45,6 +45,13 @@ export function App() {
     }, []),
   );
   useHotkey(
+    "i",
+    useCallback((e: KeyboardEvent) => {
+      e.preventDefault();
+      useUi.getState().toggleContext();
+    }, []),
+  );
+  useHotkey(
     ",",
     useCallback((e: KeyboardEvent) => {
       e.preventDefault();

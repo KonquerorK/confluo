@@ -17,7 +17,7 @@ export interface StreamState {
   done: { status: Exclude<MessageStatus, "streaming">; error: ApiError | null } | null;
 }
 
-export type SettingsTab = "general" | "providers" | "appearance" | "server" | "privacy";
+export type SettingsTab = "general" | "providers" | "appearance" | "server" | "integrations" | "privacy";
 
 interface UiState {
   activeConversationId: string | null;
@@ -27,6 +27,8 @@ interface UiState {
   settingsTab: SettingsTab;
   paletteOpen: boolean;
   sidebarOpen: boolean;
+  /** Panneau « Contexte » (droite). */
+  contextOpen: boolean;
   streams: Record<string, StreamState>;
   /** Durées de réflexion mémorisées (ms) par message, pour l'affichage. */
   thinkingMs: Record<string, number>;
@@ -38,6 +40,8 @@ interface UiState {
   setSettingsTab: (tab: SettingsTab) => void;
   setPaletteOpen: (open: boolean) => void;
   toggleSidebar: () => void;
+  toggleContext: () => void;
+  setContextOpen: (open: boolean) => void;
 
   beginStream: (messageId: string, conversationId: string) => void;
   applyBatch: (batch: Map<string, ContentOp[]>, conversationOf: (id: string) => string | undefined) => void;
@@ -56,6 +60,7 @@ export const useUi = create<UiState>()((set) => ({
   settingsTab: "general",
   paletteOpen: false,
   sidebarOpen: true,
+  contextOpen: false,
   streams: {},
   thinkingMs: {},
 
@@ -66,6 +71,8 @@ export const useUi = create<UiState>()((set) => ({
   setSettingsTab: (tab) => set({ settingsTab: tab }),
   setPaletteOpen: (open) => set({ paletteOpen: open }),
   toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
+  toggleContext: () => set((s) => ({ contextOpen: !s.contextOpen })),
+  setContextOpen: (open) => set({ contextOpen: open }),
 
   beginStream: (messageId, conversationId) =>
     set((s) =>

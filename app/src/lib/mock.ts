@@ -9,6 +9,8 @@ import type {
   Commands,
   ConversationSummary,
   Events,
+  IntegrationId,
+  IntegrationInfo,
   MessageNode,
   ModelEntry,
   ProviderEntry,
@@ -25,6 +27,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     fontMono: "JetBrains Mono",
     fontSize: 14,
     density: "compact",
+    palette: "graphite",
+    animations: true,
   },
   language: "fr",
   server: { enabled: true, port: 11500, requireToken: false, corsOrigins: [], logPrompts: false },
@@ -49,6 +53,7 @@ interface State {
   seq: number;
   /** Délai entre deux chunks simulés (ms). 0 dans les tests. */
   delay: number;
+  integrations: Map<IntegrationId, IntegrationInfo>;
 }
 
 function freshState(): State {
@@ -86,6 +91,10 @@ function freshState(): State {
     listeners: { "chat:chunk": new Set(), "chat:done": new Set(), "chat:title": new Set() },
     seq: 0,
     delay: 18,
+    integrations: new Map<IntegrationId, IntegrationInfo>([
+      ["free-pi", { id: "free-pi", configPath: "~/.free-pi/agent/models.json", detected: true, configured: false }],
+      ["pi", { id: "pi", configPath: "~/.pi/agent/models.json", detected: false, configured: false }],
+    ]),
   };
 }
 
@@ -457,6 +466,13 @@ const impl: Impl = {
     const bytes = new Uint8Array(24);
     crypto.getRandomValues(bytes);
     return "cfl_" + [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+  },
+  list_integrations: () => [...state.integrations.values()].map((i) => ({ ...i })),
+  configure_integration: ({ id }) => {
+    const info = state.integrations.get(id as IntegrationId) ?? notFound(`intégration ${id}`);
+    info.detected = true;
+    info.configured = true;
+    return { ...info };
   },
 };
 

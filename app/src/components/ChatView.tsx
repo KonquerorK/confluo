@@ -6,8 +6,11 @@ import { api, toAppError } from "@/lib/api";
 import type { ConversationDetail, MessageNode, ModelEntry } from "@/lib/contract";
 import { keys, useConversation, useModels, useSettings } from "@/lib/queries";
 import { useUi, type StreamState } from "@/lib/store";
+import { formatPercent } from "@/lib/context";
 import { buildIndex, defaultLeaf, pathTo, siblingPosition, switchSibling } from "@/lib/tree";
+import { cn } from "@/lib/utils";
 import { Composer } from "./Composer";
+import { ContextPanel, ContextRing, useContextUsage } from "./ContextPanel";
 import { Logo } from "./Logo";
 import { MessageItem } from "./MessageItem";
 import { isLocal, ModelPicker } from "./ModelPicker";
@@ -43,7 +46,7 @@ function appendToCache(detail: ConversationDetail | undefined, nodes: MessageNod
 }
 
 export function ChatView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const activeId = useUi((s) => s.activeConversationId);
   const setActive = useUi((s) => s.setActiveConversation);
@@ -53,6 +56,9 @@ export function ChatView() {
   const thinkingMs = useUi((s) => s.thinkingMs);
   const beginStream = useUi((s) => s.beginStream);
   const toggleSidebar = useUi((s) => s.toggleSidebar);
+  const contextOpen = useUi((s) => s.contextOpen);
+  const toggleContext = useUi((s) => s.toggleContext);
+  const setContextOpen = useUi((s) => s.setContextOpen);
   const models = useModels();
   const settings = useSettings();
   const conv = useConversation(activeId);
@@ -80,6 +86,9 @@ export function ChatView() {
       detail?.activeLeafId && index.byId.has(detail.activeLeafId) ? detail.activeLeafId : defaultLeaf(index);
     return leaf ? pathTo(index, leaf).map((n) => merge(n, streams[n.id])) : [];
   }, [detail?.activeLeafId, index, streams]);
+
+  const modelEntry = modelList.find((m) => m.id === model);
+  const usage = useContextUsage(path, modelEntry);
 
   const streamingNode = path.find((n) => n.status === "streaming");
   const busy = streamingNode !== undefined;
@@ -177,6 +186,7 @@ export function ChatView() {
   let prevAssistantModel: string | null = null;
 
   return (
+    <div className="flex min-w-0 flex-1">
     <main className="flex min-w-0 flex-1 flex-col bg-bg">
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
         <Button size="icon" variant="ghost" onClick={toggleSidebar} aria-label={t("chat.toggleSidebar")}>
@@ -193,6 +203,20 @@ export function ChatView() {
             <ShieldCheck className="size-3.5" /> {t("privacy.badge")}
           </span>
         ) : null}
+        {noModels ? null : (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={toggleContext}
+            aria-pressed={contextOpen}
+            aria-label={t("chat.context")}
+            title={t("chat.context")}
+            className={cn("tabular-nums", contextOpen && "bg-hover text-fg")}
+          >
+            <ContextRing ratio={usage.max > 0 ? usage.used / usage.max : 0} />
+            <span className="text-[0.78rem]">{formatPercent(usage.used, usage.max, i18n.language || "fr")}</span>
+          </Button>
+        )}
       </header>
 
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
@@ -250,5 +274,7 @@ export function ChatView() {
         </div>
       )}
     </main>
+    <ContextPanel open={contextOpen && !noModels} onClose={() => setContextOpen(false)} usage={usage} model={modelEntry} />
+    </div>
   );
 }

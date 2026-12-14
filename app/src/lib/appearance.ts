@@ -39,6 +39,29 @@ export const ACCENTS = [
   "#d6409f",
 ];
 
+export interface PaletteOption {
+  id: string;
+  /** Aperçu : [fond, surface, ton 2, ton 3] en sombre puis en clair. */
+  dark: [string, string, string, string];
+  light: [string, string, string, string];
+}
+
+/** Familles de tons : la palette fixe la teinte, le thème choisit sombre/clair. */
+export const PALETTES: PaletteOption[] = [
+  { id: "graphite", dark: ["#0d0e10", "#191b1f", "#3e8ef7", "#8e6cf0"], light: ["#fbfbfa", "#ebebe8", "#3e8ef7", "#8e6cf0"] },
+  { id: "minuit", dark: ["#0a0e17", "#151d2d", "#5b8cff", "#39c5e0"], light: ["#f7f9fd", "#e4eaf5", "#2f66e0", "#0e8fae"] },
+  { id: "foret", dark: ["#0b100d", "#161f19", "#4cc38a", "#c7b25a"], light: ["#f8faf7", "#e5ece3", "#1f8a55", "#96760f"] },
+  { id: "sable", dark: ["#12100d", "#201c17", "#e0a458", "#c46f4b"], light: ["#fbf8f2", "#ebe4d7", "#b9741c", "#a84b2a"] },
+  { id: "prune", dark: ["#100c14", "#1d1625", "#a47cf3", "#e46fb0"], light: ["#fbf9fd", "#eae4f2", "#7349d6", "#c0347f"] },
+  { id: "oled", dark: ["#000000", "#0f0f0f", "#8f8f8f", "#d4d4d4"], light: ["#ffffff", "#f2f2f2", "#555555", "#222222"] },
+];
+
+export const DEFAULT_PALETTE = "graphite";
+
+export function paletteId(id: string): string {
+  return PALETTES.some((p) => p.id === id) ? id : DEFAULT_PALETTE;
+}
+
 export const FONT_SIZE_MIN = 10;
 export const FONT_SIZE_MAX = 24;
 
@@ -73,9 +96,25 @@ function prefersDark(): boolean {
     : true;
 }
 
+let transitionTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Fond enchaîné des couleurs pendant ~300 ms (classe retirée ensuite). */
+function themeTransition(root: HTMLElement): void {
+  root.classList.add("cf-theme-transition");
+  clearTimeout(transitionTimer);
+  transitionTimer = setTimeout(() => root.classList.remove("cf-theme-transition"), 320);
+}
+
 export function applyAppearance(a: AppearanceSettings, root: HTMLElement = document.documentElement): void {
   const accent = isHexColor(a.accent) ? a.accent : "#f2622e";
-  root.dataset.theme = resolveTheme(a.theme, prefersDark());
+  const theme = resolveTheme(a.theme, prefersDark());
+  const palette = paletteId(a.palette);
+  const motion = a.animations === false ? "off" : "on";
+  const before = root.dataset.theme ? `${root.dataset.theme}|${root.dataset.palette}|${root.style.getPropertyValue("--accent")}` : null;
+  if (before !== null && motion === "on" && before !== `${theme}|${palette}|${accent}`) themeTransition(root);
+  root.dataset.theme = theme;
+  root.dataset.palette = palette;
+  root.dataset.motion = motion;
   root.dataset.density = a.density;
   root.style.setProperty("--accent", accent);
   root.style.setProperty("--accent-fg", readableOn(accent));

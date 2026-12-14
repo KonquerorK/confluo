@@ -16,6 +16,8 @@
   --color-accent: var(--accent);
   --color-accent-fg: var(--accent-fg);
   --color-accent-soft: var(--accent-soft);
+  --color-tone-2: var(--tone-2);
+  --color-tone-3: var(--tone-3);
   --color-danger: var(--c-danger);
   --color-ok: var(--c-ok);
   --color-warn: var(--c-warn);
@@ -32,6 +34,14 @@
   --font-size: 14px;
   --spacing: 0.25rem;
   --radius: 6px;
+  /* Tons secondaires de la palette (jauges, dégradés, segments). */
+  --tone-2: #3e8ef7;
+  --tone-3: #8e6cf0;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --dur-fast: 120ms;
+  --dur: 200ms;
+  --dur-slow: 320ms;
 }
 
 [data-density="compact"] {
@@ -85,6 +95,144 @@
   --hl-title: #1f63b5;
   --hl-attr: #8a6100;
   --hl-type: #0f7c70;
+}
+
+/* ---------- Palettes (familles de tons) ----------
+   « graphite » = valeurs ci-dessus. Chaque palette surcharge fond, surfaces,
+   bordures, textes secondaires et deux tons d'appoint, en sombre et en clair. */
+[data-theme="dark"][data-palette="minuit"] {
+  --c-bg: #0a0e17;
+  --c-surface: #0f1522;
+  --c-surface-2: #151d2d;
+  --c-hover: #1b2539;
+  --c-border: #1f2a3e;
+  --c-border-strong: #2d3b55;
+  --c-muted: #8b98b2;
+  --c-faint: #56627a;
+  --code-bg: #0c111c;
+  --tone-2: #5b8cff;
+  --tone-3: #39c5e0;
+}
+[data-theme="light"][data-palette="minuit"] {
+  --c-bg: #f7f9fd;
+  --c-surface: #eef2f9;
+  --c-surface-2: #e4eaf5;
+  --c-hover: #dce4f2;
+  --c-border: #d3dceb;
+  --c-border-strong: #bccadf;
+  --c-muted: #55617a;
+  --c-faint: #8792a8;
+  --code-bg: #edf1f8;
+  --tone-2: #2f66e0;
+  --tone-3: #0e8fae;
+}
+[data-theme="dark"][data-palette="foret"] {
+  --c-bg: #0b100d;
+  --c-surface: #101712;
+  --c-surface-2: #161f19;
+  --c-hover: #1c2820;
+  --c-border: #212d25;
+  --c-border-strong: #2f4035;
+  --c-muted: #8fa396;
+  --c-faint: #5a6b60;
+  --code-bg: #0d130f;
+  --tone-2: #4cc38a;
+  --tone-3: #c7b25a;
+}
+[data-theme="light"][data-palette="foret"] {
+  --c-bg: #f8faf7;
+  --c-surface: #eff4ee;
+  --c-surface-2: #e5ece3;
+  --c-hover: #dde6db;
+  --c-border: #d4dfd2;
+  --c-border-strong: #bccdb9;
+  --c-muted: #56665a;
+  --c-faint: #8a9a8d;
+  --code-bg: #eef3ec;
+  --tone-2: #1f8a55;
+  --tone-3: #96760f;
+}
+[data-theme="dark"][data-palette="sable"] {
+  --c-bg: #12100d;
+  --c-surface: #191612;
+  --c-surface-2: #201c17;
+  --c-hover: #29241d;
+  --c-border: #2e2821;
+  --c-border-strong: #41392e;
+  --c-fg: #ece6dc;
+  --c-muted: #a69b8a;
+  --c-faint: #6e6457;
+  --code-bg: #15120f;
+  --tone-2: #e0a458;
+  --tone-3: #c46f4b;
+}
+[data-theme="light"][data-palette="sable"] {
+  --c-bg: #fbf8f2;
+  --c-surface: #f4efe5;
+  --c-surface-2: #ebe4d7;
+  --c-hover: #e4dccd;
+  --c-border: #ddd3c2;
+  --c-border-strong: #c9bca6;
+  --c-fg: #231e17;
+  --c-muted: #6b604f;
+  --c-faint: #9a8f7d;
+  --code-bg: #f2ece1;
+  --tone-2: #b9741c;
+  --tone-3: #a84b2a;
+}
+[data-theme="dark"][data-palette="prune"] {
+  --c-bg: #100c14;
+  --c-surface: #16111c;
+  --c-surface-2: #1d1625;
+  --c-hover: #251c30;
+  --c-border: #2a2135;
+  --c-border-strong: #3b2f4b;
+  --c-muted: #a294b3;
+  --c-faint: #695d79;
+  --code-bg: #120e17;
+  --tone-2: #a47cf3;
+  --tone-3: #e46fb0;
+}
+[data-theme="light"][data-palette="prune"] {
+  --c-bg: #fbf9fd;
+  --c-surface: #f3eff8;
+  --c-surface-2: #eae4f2;
+  --c-hover: #e2daee;
+  --c-border: #dbd2e8;
+  --c-border-strong: #c6b9da;
+  --c-muted: #645877;
+  --c-faint: #9488a6;
+  --code-bg: #f1edf6;
+  --tone-2: #7349d6;
+  --tone-3: #c0347f;
+}
+[data-theme="dark"][data-palette="oled"] {
+  --c-bg: #000000;
+  --c-surface: #070707;
+  --c-surface-2: #0f0f0f;
+  --c-hover: #171717;
+  --c-border: #1c1c1c;
+  --c-border-strong: #2c2c2c;
+  --c-fg: #f2f2f2;
+  --c-muted: #9a9a9a;
+  --c-faint: #5c5c5c;
+  --code-bg: #050505;
+  --tone-2: #8f8f8f;
+  --tone-3: #d4d4d4;
+}
+[data-theme="light"][data-palette="oled"] {
+  --c-bg: #ffffff;
+  --c-surface: #fafafa;
+  --c-surface-2: #f2f2f2;
+  --c-hover: #ebebeb;
+  --c-border: #e3e3e3;
+  --c-border-strong: #cccccc;
+  --c-fg: #0a0a0a;
+  --c-muted: #555555;
+  --c-faint: #8c8c8c;
+  --code-bg: #f5f5f5;
+  --tone-2: #555555;
+  --tone-3: #222222;
 }
 
 /* Styles de base dans la couche `base` : les utilitaires Tailwind restent prioritaires. */
@@ -203,7 +351,70 @@
   animation: confluo-blink 1s steps(1) infinite;
 }
 
+/* ---------- Animations ----------
+   Actives uniquement avec data-motion="on" (réglage « Animations ») et hors
+   prefers-reduced-motion. Radix attend la fin des animations de sortie. */
+@keyframes cf-fade-in { from { opacity: 0; } }
+@keyframes cf-fade-out { to { opacity: 0; } }
+@keyframes cf-pop-in { from { opacity: 0; transform: translateY(-3px) scale(0.97); } }
+@keyframes cf-pop-out { to { opacity: 0; transform: translateY(-2px) scale(0.98); } }
+/* Le centrage passe par la propriété `translate` (Tailwind 4) : `transform` se compose avec. */
+@keyframes cf-dialog-in { from { opacity: 0; transform: translateY(8px) scale(0.96); } }
+@keyframes cf-dialog-out { to { opacity: 0; transform: translateY(4px) scale(0.98); } }
+@keyframes cf-fade-up { from { opacity: 0; transform: translateY(6px); } }
+@keyframes cf-slide-in-right { from { opacity: 0.4; transform: translateX(100%); } }
+@keyframes cf-slide-out-right { to { opacity: 0.4; transform: translateX(100%); } }
+@keyframes cf-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+[data-motion="on"] .cf-overlay[data-state="open"] { animation: cf-fade-in var(--dur) var(--ease-out); }
+[data-motion="on"] .cf-overlay[data-state="closed"] { animation: cf-fade-out var(--dur-fast) ease-in; }
+[data-motion="on"] .cf-dialog[data-state="open"] { animation: cf-dialog-in var(--dur) var(--ease-out); }
+[data-motion="on"] .cf-dialog[data-state="closed"] { animation: cf-dialog-out var(--dur-fast) ease-in; }
+[data-motion="on"] .cf-pop[data-state="open"] { animation: cf-pop-in var(--dur) var(--ease-out); transform-origin: var(--radix-popper-transform-origin, top); }
+[data-motion="on"] .cf-pop[data-state="closed"] { animation: cf-pop-out var(--dur-fast) ease-in; }
+[data-motion="on"] .cf-drawer[data-state="open"] { animation: cf-slide-in-right var(--dur-slow) var(--ease-out); }
+[data-motion="on"] .cf-drawer[data-state="closed"] { animation: cf-slide-out-right var(--dur) ease-in; }
+[data-motion="on"] .cf-tab[data-state="active"] { animation: cf-fade-up var(--dur) var(--ease-out); }
+[data-motion="on"] .cf-enter { animation: cf-fade-up var(--dur-slow) var(--ease-out) both; }
+
+/* Retour tactile des éléments cliquables. */
+[data-motion="on"] .cf-press {
+  transition-property: color, background-color, border-color, box-shadow, filter, transform, opacity;
+  transition-duration: var(--dur-fast);
+  transition-timing-function: var(--ease-out);
+}
+[data-motion="on"] .cf-press:active:not(:disabled) { transform: scale(0.96); }
+
+/* Barres de progression / jauges animées. */
+[data-motion="on"] .cf-grow { transition: width var(--dur-slow) var(--ease-out), flex-grow var(--dur-slow) var(--ease-out); }
+.cf-shimmer {
+  background: linear-gradient(90deg, transparent 0%, color-mix(in oklab, var(--c-fg) 8%, transparent) 50%, transparent 100%);
+  background-size: 200% 100%;
+}
+[data-motion="on"] .cf-shimmer { animation: cf-shimmer 1.6s linear infinite; }
+
+/* Transition douce lors d'un changement de thème / palette / accent. */
+html.cf-theme-transition,
+html.cf-theme-transition *,
+html.cf-theme-transition *::before,
+html.cf-theme-transition *::after {
+  transition: background-color 280ms ease, border-color 280ms ease, color 200ms ease, fill 200ms ease !important;
+}
+
+[data-motion="off"] *,
+[data-motion="off"] *::before,
+[data-motion="off"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .stream-caret::after { animation: none; }
   * { scroll-behavior: auto !important; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

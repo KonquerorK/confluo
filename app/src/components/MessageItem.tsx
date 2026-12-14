@@ -177,7 +177,7 @@ export const MessageItem = memo(function MessageItem({
 
   if (isUser) {
     return (
-      <div className="group flex flex-col items-end gap-1" data-role="user">
+      <div className="cf-enter group flex flex-col items-end gap-1" data-role="user">
         {editing ? (
           <div className="w-full max-w-[85%] rounded-[var(--radius)] border border-accent bg-surface-2 p-2">
             <textarea
@@ -235,7 +235,7 @@ export const MessageItem = memo(function MessageItem({
   }
 
   return (
-    <div className="group flex flex-col gap-2" data-role="assistant">
+    <div className="cf-enter group flex flex-col gap-2" data-role="assistant">
       {modelChanged && modelLabel ? (
         <div className="flex items-center gap-2 text-[0.75rem] text-faint">
           <span className="h-px flex-1 bg-border" />

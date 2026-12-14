@@ -33,7 +33,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       type={type}
       className={cn(
-        "inline-flex shrink-0 items-center rounded-[var(--radius)] font-medium whitespace-nowrap transition-colors select-none",
+        "cf-press inline-flex shrink-0 items-center rounded-[var(--radius)] font-medium whitespace-nowrap transition-colors select-none",
         "disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0",
         variants[variant],
         sizes[size],
