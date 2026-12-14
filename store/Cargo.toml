@@ -1,6 +1,6 @@
 [package]
 name = "confluo-store"
-description = "Stockage SQLite et secrets (keyring) de Confluo"
+description = "Stockage SQLite (conversations en arbre, réglages, providers) et secrets (keyring) de Confluo"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,6 +8,24 @@ rust-version.workspace = true
 
 [dependencies]
 confluo-core.workspace = true
+confluo-providers.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+directories = "6"
+# Features par défaut (any, macros, migrate, json) + SQLite embarqué (FTS5 inclus) + runtime tokio.
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "sqlite"] }
+# API « v1 » : Entry::new / get_password / set_password / delete_credential.
+# Windows : Credential Manager natif.
+keyring = "4.2"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true
