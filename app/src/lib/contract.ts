@@ -1,0 +1,230 @@
+/**
+ * Contrat IPC entre le frontend et le backend Tauri (app/src-tauri).
+ * SOURCE DE VÉRITÉ : toute modification doit être répercutée côté Rust.
+ *
+ * Conventions :
+ * - DTO en camelCase.
+ * - `ContentBlock` et `ChatChunk` sont transmis tels que sérialisés par
+ *   `confluo-core` (tag `type`, champs snake_case).
+ * - Arguments d'`invoke` en camelCase (Tauri 2 les convertit en snake_case).
+ */
+
+// ---------- Types de confluo-core (snake_case) ----------
+
+export type ImageSource =
+  | { type: "base64"; media_type: string; data: string }
+  | { type: "url"; url: string };
+
+export type ContentBlock =
+  | { type: "text"; text: string }
+  | { type: "image"; source: ImageSource }
+  | { type: "tool_use"; id: string; name: string; input: unknown }
+  | { type: "tool_result"; tool_use_id: string; content: string; is_error: boolean }
+  | { type: "thinking"; text: string; signature?: string };
+
+export interface Usage {
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens?: number;
+}
+
+export type FinishReason =
+  | "stop"
+  | "length"
+  | "tool_calls"
+  | "content_filter"
+  | { other: string };
+
+export type ChatChunk =
+  | { type: "text_delta"; text: string }
+  | { type: "thinking_delta"; text: string }
+  | { type: "tool_call_delta"; index: number; id?: string; name?: string; arguments_delta: string }
+  | { type: "usage"; usage: Usage }
+  | { type: "finish"; reason: FinishReason };
+
+// ---------- DTO (camelCase) ----------
+
+export type SourceKind = "cloud" | "local_server" | "local_engine";
+
+export interface ModelCapabilities {
+  vision: boolean;
+  tools: boolean;
+  jsonMode: boolean;
+  reasoning: boolean;
+  maxContext?: number | null;
+}
+
+export interface ModelEntry {
+  /** `source/modèle`, ex. `openai/gpt-4o` */
+  id: string;
+  source: string;
+  model: string;
+  displayName: string;
+  kind: SourceKind;
+  capabilities: ModelCapabilities;
+}
+
+export type ProviderKind = "openai" | "anthropic" | "ollama" | "openai_compatible";
+
+export interface ProviderConfig {
+  id: string;
+  kind: ProviderKind;
+  displayName: string;
+  baseUrl?: string | null;
+  headers: Record<string, string>;
+  enabled: boolean;
+  local: boolean;
+}
+
+export interface ProviderEntry {
+  config: ProviderConfig;
+  /** La clé n'est jamais renvoyée : seulement « configurée ou non ». */
+  hasApiKey: boolean;
+}
+
+export interface ApiError {
+  code: string;
+  message: string;
+}
+
+export interface ProviderTestResult {
+  ok: boolean;
+  error?: ApiError | null;
+  modelCount?: number | null;
+}
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  model: string | null;
+  pinned: boolean;
+  tags: string[];
+  /** ISO 8601 */
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type Role = "system" | "user" | "assistant" | "tool";
+export type MessageStatus = "complete" | "streaming" | "error" | "cancelled";
+
+export interface MessageNode {
+  id: string;
+  parentId: string | null;
+  role: Role;
+  content: ContentBlock[];
+  /** `source/modèle` ayant produit la réponse (assistant) */
+  model: string | null;
+  status: MessageStatus;
+  error: ApiError | null;
+  usage: Usage | null;
+  createdAt: string;
+}
+
+export interface ConversationDetail {
+  conversation: ConversationSummary;
+  /** Tous les nœuds de l'arbre (toutes branches). */
+  messages: MessageNode[];
+  activeLeafId: string | null;
+}
+
+export type Theme = "dark" | "light" | "system";
+export type Density = "compact" | "comfortable";
+
+export interface AppearanceSettings {
+  theme: Theme;
+  /** Couleur hex `#rrggbb` */
+  accent: string;
+  fontUi: string;
+  fontMono: string;
+  /** px */
+  fontSize: number;
+  density: Density;
+}
+
+export interface ServerSettings {
+  enabled: boolean;
+  port: number;
+  requireToken: boolean;
+  corsOrigins: string[];
+  logPrompts: boolean;
+}
+
+export interface AppSettings {
+  appearance: AppearanceSettings;
+  language: "fr" | "en";
+  server: ServerSettings;
+  privacyMode: boolean;
+  sendOnEnter: boolean;
+  defaultModel: string | null;
+}
+
+export interface ServerStatus {
+  running: boolean;
+  url: string | null;
+  port: number;
+  requireToken: boolean;
+  hasToken: boolean;
+  error: string | null;
+}
+
+// ---------- Commandes : nom → [arguments, résultat] ----------
+
+export interface Commands {
+  list_models: [Record<string, never>, ModelEntry[]];
+  list_providers: [Record<string, never>, ProviderEntry[]];
+  /** apiKey : null/absent = inchangée, "" = supprimée */
+  save_provider: [{ config: ProviderConfig; apiKey?: string | null }, ProviderEntry];
+  delete_provider: [{ id: string }, null];
+  test_provider: [{ id: string }, ProviderTestResult];
+  list_conversations: [{ query?: string | null }, ConversationSummary[]];
+  get_conversation: [{ id: string }, ConversationDetail];
+  create_conversation: [{ model?: string | null }, ConversationSummary];
+  rename_conversation: [{ id: string; title: string }, null];
+  set_conversation_pinned: [{ id: string; pinned: boolean }, null];
+  delete_conversation: [{ id: string }, null];
+  export_conversation: [{ id: string; format: "markdown" | "json" }, string];
+  set_active_leaf: [{ conversationId: string; leafId: string }, null];
+  send_message: [
+    { conversationId: string; parentId: string | null; text: string; model: string },
+    { userMessage: MessageNode; assistantMessage: MessageNode },
+  ];
+  /** Nouvelle réponse sœur sous le message utilisateur donné. */
+  regenerate: [
+    { conversationId: string; userMessageId: string; model: string },
+    { assistantMessage: MessageNode },
+  ];
+  stop_generation: [{ messageId: string }, null];
+  get_settings: [Record<string, never>, AppSettings];
+  save_settings: [{ settings: AppSettings }, AppSettings];
+  server_status: [Record<string, never>, ServerStatus];
+  /** Renvoie le nouveau token UNE seule fois pour affichage/copie. */
+  regenerate_server_token: [Record<string, never>, string];
+}
+
+// ---------- Événements ----------
+
+export interface ChatChunkEvent {
+  conversationId: string;
+  messageId: string;
+  chunk: ChatChunk;
+}
+
+export interface ChatDoneEvent {
+  conversationId: string;
+  messageId: string;
+  status: Exclude<MessageStatus, "streaming">;
+  error: ApiError | null;
+  usage: Usage | null;
+  model: string;
+}
+
+export interface ChatTitleEvent {
+  conversationId: string;
+  title: string;
+}
+
+export interface Events {
+  "chat:chunk": ChatChunkEvent;
+  "chat:done": ChatDoneEvent;
+  "chat:title": ChatTitleEvent;
+}

@@ -12,6 +12,14 @@ path = "src/main.rs"
 
 [dependencies]
 confluo-core.workspace = true
+confluo-store = { path = "../store" }
+confluo-server = { path = "../server" }
+
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 
 [lints]
 workspace = true

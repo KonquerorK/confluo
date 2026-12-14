@@ -1,6 +1,6 @@
 [package]
 name = "confluo-server"
-description = "Gateway local compatible OpenAI (axum)"
+description = "Gateway local compatible OpenAI (axum) au-dessus du routeur Confluo"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,6 +8,20 @@ rust-version.workspace = true
 
 [dependencies]
 confluo-core.workspace = true
+futures.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+axum = "0.8.9"
+tower-http = { version = "0.7.1", features = ["cors"] }
+
+[dev-dependencies]
+async-trait.workspace = true
+reqwest = { version = "0.13.5", features = ["json", "stream"] }
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true
