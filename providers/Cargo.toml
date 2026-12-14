@@ -1,0 +1,15 @@
+[package]
+name = "confluo-providers"
+description = "Adapters de providers IA (OpenAI, Anthropic, Ollama, OpenAI-compatible)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+confluo-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

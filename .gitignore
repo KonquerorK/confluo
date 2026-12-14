@@ -1,0 +1,16 @@
+/target
+**/target
+node_modules/
+app/dist/
+app/src-tauri/gen/schemas/
+*.part
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+.DS_Store
+tmp_rovodev_*
