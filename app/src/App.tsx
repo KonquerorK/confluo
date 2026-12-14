@@ -1,40 +1,63 @@
-import React, { useEffect, useState } from 'react'
-import { useTranslation } from 'react-i18next'
-import { useStore } from './lib/store'
-import { initMockApi } from './lib/mock'
-import Sidebar from './components/layout/Sidebar'
-import Chat from './components/layout/Chat'
-import CommandPalette from './components/CommandPalette'
+import { useCallback, useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { CommandPalette } from "./components/CommandPalette";
+import { ChatView } from "./components/ChatView";
+import { SettingsDialog } from "./components/settings/SettingsDialog";
+import { Sidebar } from "./components/Sidebar";
+import { applyAppearance, watchSystemTheme } from "./lib/appearance";
+import { useHotkey } from "./lib/hooks";
+import { useChatEvents, useSettings } from "./lib/queries";
+import { useUi } from "./lib/store";
 
-export default function App() {
-  const { t } = useTranslation()
-  const [initialized, setInitialized] = useState(false)
-  const { theme, setTheme } = useStore()
+export function App() {
+  const { i18n } = useTranslation();
+  const { data: settings } = useSettings();
+  const sidebarOpen = useUi((s) => s.sidebarOpen);
+  useChatEvents();
+
+  // Apparence et langue appliquées en direct.
+  useEffect(() => {
+    if (!settings) return;
+    const apply = () => applyAppearance(settings.appearance);
+    apply();
+    if (settings.appearance.theme !== "system") return;
+    return watchSystemTheme(apply);
+  }, [settings]);
 
   useEffect(() => {
-    // Initialize mock API for development
-    initMockApi()
-    setInitialized(true)
+    if (settings && i18n.language !== settings.language) void i18n.changeLanguage(settings.language);
+    document.documentElement.lang = settings?.language ?? "fr";
+  }, [settings, i18n]);
 
-    // Apply theme
-    const root = document.documentElement
-    if (theme === 'system') {
-      const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-      root.setAttribute('data-theme', isDark ? 'dark' : 'light')
-    } else {
-      root.setAttribute('data-theme', theme)
-    }
-  }, [theme])
-
-  if (!initialized) {
-    return <div className="flex items-center justify-center w-screen h-screen">{t('loading')}</div>
-  }
+  useHotkey(
+    "k",
+    useCallback((e: KeyboardEvent) => {
+      e.preventDefault();
+      const ui = useUi.getState();
+      ui.setPaletteOpen(!ui.paletteOpen);
+    }, []),
+  );
+  useHotkey(
+    "n",
+    useCallback((e: KeyboardEvent) => {
+      e.preventDefault();
+      useUi.getState().setActiveConversation(null);
+    }, []),
+  );
+  useHotkey(
+    ",",
+    useCallback((e: KeyboardEvent) => {
+      e.preventDefault();
+      useUi.getState().openSettings();
+    }, []),
+  );
 
   return (
-    <div data-theme={theme} className="flex h-screen bg-background text-foreground">
-      <Sidebar />
-      <Chat />
+    <div className="flex h-full">
+      {sidebarOpen ? <Sidebar /> : null}
+      <ChatView />
+      <SettingsDialog />
       <CommandPalette />
     </div>
-  )
+  );
 }

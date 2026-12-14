@@ -1,33 +1,48 @@
-import React from 'react'
-import ReactDOM from 'react-dom/client'
-import { QueryClientProvider, QueryClient } from '@tanstack/react-query'
-import i18next from 'i18next'
-import { initReactI18next } from 'react-i18next'
-import App from './App'
-import './styles/globals.css'
-import en from './i18n/en.json'
-import fr from './i18n/fr.json'
+// Polices embarquées (aucune ressource distante).
+import "@fontsource-variable/inter";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/ibm-plex-sans";
+import "@fontsource-variable/source-sans-3";
+import "@fontsource-variable/jetbrains-mono";
+import "@fontsource-variable/geist-mono";
+import "@fontsource-variable/fira-code";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/600.css";
+import "katex/dist/katex.min.css";
+import "./styles/globals.css";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { App } from "./App";
+import "./i18n";
+import { api, isTauri } from "./lib/api";
+import { createQueryClient } from "./lib/queries";
+import { useUi, type SettingsTab } from "./lib/store";
 
-i18next.use(initReactI18next).init({
-  resources: { en: { translation: en }, fr: { translation: fr } },
-  lng: 'fr',
-  fallbackLng: 'en',
-  interpolation: { escapeValue: false },
-})
+const queryClient = createQueryClient();
+const root = document.getElementById("root");
+if (!root) throw new Error("#root introuvable");
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: { staleTime: 1000 * 60 * 5 },
-  },
-})
+// Navigateur uniquement : `?demo` crée une conversation d'exemple dans le backend simulé.
+if (!isTauri() && new URLSearchParams(window.location.search).has("demo")) {
+  void (async () => {
+    const conv = await api.createConversation("demo/echo-large");
+    await api.sendMessage({
+      conversationId: conv.id,
+      parentId: null,
+      text: "Compare les sources cloud et locales en un tableau",
+      model: "demo/echo-large",
+    });
+    useUi.getState().setActiveConversation(conv.id);
+  })();
+  const tab = new URLSearchParams(window.location.search).get("settings");
+  if (tab) useUi.getState().openSettings(tab as SettingsTab);
+}
 
-const root = document.getElementById('root')
-if (!root) throw new Error('Root element not found')
-
-ReactDOM.createRoot(root).render(
-  <React.StrictMode>
+createRoot(root).render(
+  <StrictMode>
     <QueryClientProvider client={queryClient}>
       <App />
     </QueryClientProvider>
-  </React.StrictMode>
-)
+  </StrictMode>,
+);

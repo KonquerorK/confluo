@@ -1,63 +1,209 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap');
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
 
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* Jetons exposés à Tailwind (bg-surface, text-muted, border-border, bg-accent…). */
+@theme inline {
+  --color-bg: var(--c-bg);
+  --color-surface: var(--c-surface);
+  --color-surface-2: var(--c-surface-2);
+  --color-hover: var(--c-hover);
+  --color-border: var(--c-border);
+  --color-border-strong: var(--c-border-strong);
+  --color-fg: var(--c-fg);
+  --color-muted: var(--c-muted);
+  --color-faint: var(--c-faint);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--c-danger);
+  --color-ok: var(--c-ok);
+  --color-warn: var(--c-warn);
+  --font-sans: var(--font-ui-stack);
+  --font-mono: var(--font-mono-stack);
+}
+
+:root {
+  --accent: #f2622e;
+  --accent-fg: #ffffff;
+  --accent-soft: color-mix(in oklab, var(--accent) 16%, transparent);
+  --font-ui-stack: "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono-stack: "JetBrains Mono Variable", "Cascadia Mono", Consolas, monospace;
+  --font-size: 14px;
+  --spacing: 0.25rem;
+  --radius: 6px;
+}
+
+[data-density="compact"] {
+  --spacing: 0.22rem;
+  --radius: 5px;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --c-bg: #0d0e10;
+  --c-surface: #131417;
+  --c-surface-2: #191b1f;
+  --c-hover: #1f2126;
+  --c-border: #24272c;
+  --c-border-strong: #33373e;
+  --c-fg: #e4e5e8;
+  --c-muted: #9097a1;
+  --c-faint: #5f6570;
+  --c-danger: #f05252;
+  --c-ok: #3fb67a;
+  --c-warn: #e0a83a;
+  --code-bg: #101114;
+  --hl-keyword: #f2895f;
+  --hl-string: #9fcf8a;
+  --hl-number: #d9a6f2;
+  --hl-comment: #5f6570;
+  --hl-title: #7cb7f0;
+  --hl-attr: #e8c77a;
+  --hl-type: #6fd0c4;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --c-bg: #fbfbfa;
+  --c-surface: #f3f3f1;
+  --c-surface-2: #ebebe8;
+  --c-hover: #e5e5e1;
+  --c-border: #deded9;
+  --c-border-strong: #c9c9c3;
+  --c-fg: #1b1c1e;
+  --c-muted: #5d6169;
+  --c-faint: #8f939a;
+  --c-danger: #c9302c;
+  --c-ok: #1d8a54;
+  --c-warn: #a86d00;
+  --code-bg: #f1f1ee;
+  --hl-keyword: #c2410c;
+  --hl-string: #3f7f2a;
+  --hl-number: #8b3fb8;
+  --hl-comment: #8f939a;
+  --hl-title: #1f63b5;
+  --hl-attr: #8a6100;
+  --hl-type: #0f7c70;
+}
+
+/* Styles de base dans la couche `base` : les utilitaires Tailwind restent prioritaires. */
 @layer base {
-  :root {
-    color-scheme: light;
-    --background: 0 0% 100%;
-    --foreground: 0 0% 10%;
-    --muted: 0 0% 90%;
-    --muted-foreground: 0 0% 40%;
-    --border: 0 0% 90%;
-    --accent: 15 85% 55%;
+  html {
+    font-size: var(--font-size);
   }
 
-  [data-theme='dark'] {
-    color-scheme: dark;
-    --background: 0 0% 10%;
-    --foreground: 0 0% 95%;
-    --muted: 0 0% 20%;
-    --muted-foreground: 0 0% 60%;
-    --border: 0 0% 25%;
-    --accent: 15 85% 55%;
+  html,
+  body,
+  #root {
+    height: 100%;
   }
 
   body {
-    @apply bg-background text-foreground;
+    margin: 0;
+    background: var(--c-bg);
+    color: var(--c-fg);
+    font-family: var(--font-ui-stack);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overflow: hidden;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--accent) 35%, transparent);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--c-border-strong) transparent;
   }
 }
 
-@layer components {
-  .container {
-    @apply mx-auto px-4;
-  }
+/* ---------- Contenu Markdown ---------- */
+.prose-confluo {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.prose-confluo > * + * {
+  margin-top: 0.7em;
+}
+.prose-confluo h1,
+.prose-confluo h2,
+.prose-confluo h3,
+.prose-confluo h4 {
+  font-weight: 600;
+  line-height: 1.3;
+  margin-top: 1.1em;
+}
+.prose-confluo h1 { font-size: 1.35em; }
+.prose-confluo h2 { font-size: 1.2em; }
+.prose-confluo h3 { font-size: 1.08em; }
+.prose-confluo ul { list-style: disc; padding-left: 1.4em; }
+.prose-confluo ol { list-style: decimal; padding-left: 1.4em; }
+.prose-confluo li + li { margin-top: 0.2em; }
+.prose-confluo a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.prose-confluo blockquote {
+  border-left: 2px solid var(--c-border-strong);
+  padding-left: 0.8em;
+  color: var(--c-muted);
+}
+.prose-confluo hr { border-color: var(--c-border); }
+.prose-confluo :not(pre) > code {
+  font-family: var(--font-mono-stack);
+  font-size: 0.88em;
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-border);
+  border-radius: 4px;
+  padding: 0.05em 0.3em;
+}
+.prose-confluo table {
+  border-collapse: collapse;
+  font-size: 0.93em;
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+.prose-confluo th,
+.prose-confluo td {
+  border: 1px solid var(--c-border);
+  padding: 0.3em 0.6em;
+  text-align: left;
+}
+.prose-confluo th { background: var(--c-surface); font-weight: 600; }
+.prose-confluo .katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.2em 0; }
+
+/* ---------- Coloration syntaxique (highlight.js) ---------- */
+.hljs { color: var(--c-fg); background: transparent; }
+.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-literal { color: var(--hl-keyword); }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-symbol { color: var(--hl-string); }
+.hljs-number, .hljs-meta { color: var(--hl-number); }
+.hljs-comment, .hljs-quote { color: var(--hl-comment); font-style: italic; }
+.hljs-title, .hljs-section, .hljs-function .hljs-title { color: var(--hl-title); }
+.hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable, .hljs-property { color: var(--hl-attr); }
+.hljs-type, .hljs-class .hljs-title, .hljs-tag, .hljs-name { color: var(--hl-type); }
+.hljs-deletion { color: var(--c-danger); }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 600; }
+
+/* Curseur de streaming */
+@keyframes confluo-blink { 50% { opacity: 0; } }
+.stream-caret::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: var(--accent);
+  animation: confluo-blink 1s steps(1) infinite;
 }
 
-/* Markdown styles */
-.prose {
-  @apply text-foreground;
-}
-
-.prose code {
-  @apply bg-muted text-foreground px-2 py-1 rounded font-mono text-sm;
-}
-
-.prose pre {
-  @apply bg-muted border border-border rounded-lg p-4 overflow-x-auto;
-}
-
-.prose table {
-  @apply border-collapse w-full;
-}
-
-.prose th,
-.prose td {
-  @apply border border-border px-3 py-2 text-left;
-}
-
-.prose th {
-  @apply bg-muted font-semibold;
+@media (prefers-reduced-motion: reduce) {
+  .stream-caret::after { animation: none; }
+  * { scroll-behavior: auto !important; }
 }

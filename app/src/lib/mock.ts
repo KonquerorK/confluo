@@ -1,288 +1,471 @@
+/**
+ * Backend simulé en mémoire : implémente toutes les commandes du contrat et
+ * simule le streaming (thinking_delta puis text_delta, usage, finish, puis
+ * `chat:done`). Utilisé hors Tauri (dev navigateur) et dans les tests.
+ */
 import type {
-  ConversationSummary,
-  ConversationDetail,
-  ProviderEntry,
-  ModelEntry,
-  ProviderTestResult,
-  ServerStatus,
   AppSettings,
+  ChatChunk,
+  Commands,
+  ConversationSummary,
+  Events,
   MessageNode,
-  Role,
-  ChatChunkEvent,
-  ChatDoneEvent,
-} from './contract'
-import { generateId } from './utils'
+  ModelEntry,
+  ProviderEntry,
+} from "./contract";
+import { activePath } from "./tree";
 
-// Mock data storage
-const mockStore = {
-  conversations: new Map<string, { summary: ConversationSummary; detail: ConversationDetail }>(),
-  providers: new Map<string, ProviderEntry>(),
-  settings: null as AppSettings | null,
-  chatListeners: new Map<string, { onChunk: (e: ChatChunkEvent) => void; onDone: (e: ChatDoneEvent) => void }>(),
+type Handler<E extends keyof Events> = (p: Events[E]) => void;
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  appearance: {
+    theme: "dark",
+    accent: "#f2622e",
+    fontUi: "Inter",
+    fontMono: "JetBrains Mono",
+    fontSize: 14,
+    density: "compact",
+  },
+  language: "fr",
+  server: { enabled: true, port: 11500, requireToken: false, corsOrigins: [], logPrompts: false },
+  privacyMode: false,
+  sendOnEnter: true,
+  defaultModel: null,
+};
+
+interface Conv {
+  summary: ConversationSummary;
+  messages: MessageNode[];
+  activeLeafId: string | null;
 }
 
-export function initMockApi() {
-  // Initialize with default data
-  const defaultProvider: ProviderEntry = {
-    id: 'openai-default',
-    kind: 'openai',
-    name: 'OpenAI',
-    base_url: 'https://api.openai.com/v1',
-    api_key_set: false,
-  }
+interface State {
+  conversations: Map<string, Conv>;
+  providers: Map<string, ProviderEntry>;
+  settings: AppSettings;
+  hasToken: boolean;
+  timers: Map<string, ReturnType<typeof setTimeout>>;
+  listeners: { [E in keyof Events]: Set<Handler<E>> };
+  seq: number;
+  /** Délai entre deux chunks simulés (ms). 0 dans les tests. */
+  delay: number;
+}
 
-  mockStore.providers.set(defaultProvider.id, defaultProvider)
-
-  mockStore.settings = {
-    appearance: {
-      theme: 'dark',
-      accent_color: '#f2622e',
-      font_ui: 'Inter',
-      font_mono: 'JetBrains Mono',
-      font_size: 14,
-      density: 'comfortable',
+function freshState(): State {
+  const providers = new Map<string, ProviderEntry>();
+  providers.set("ollama", {
+    config: {
+      id: "ollama",
+      kind: "ollama",
+      displayName: "Ollama",
+      baseUrl: "http://127.0.0.1:11434",
+      headers: {},
+      enabled: true,
+      local: true,
     },
-    general: {
-      language: 'fr',
-      send_on_enter: true,
-      default_model: null,
+    hasApiKey: false,
+  });
+  providers.set("demo", {
+    config: {
+      id: "demo",
+      kind: "openai_compatible",
+      displayName: "Démo (simulé)",
+      baseUrl: "https://example.invalid/v1",
+      headers: {},
+      enabled: true,
+      local: false,
     },
-    server: {
-      enabled: false,
-      port: 11500,
-      require_token: false,
-      token: '',
+    hasApiKey: true,
+  });
+  return {
+    conversations: new Map(),
+    providers,
+    settings: structuredClone(DEFAULT_SETTINGS),
+    hasToken: false,
+    timers: new Map(),
+    listeners: { "chat:chunk": new Set(), "chat:done": new Set(), "chat:title": new Set() },
+    seq: 0,
+    delay: 18,
+  };
+}
+
+let state = freshState();
+
+/** Réinitialise le mock (tests). */
+export function resetMock(opts: { delay?: number } = {}): void {
+  for (const t of state.timers.values()) clearTimeout(t);
+  state = freshState();
+  if (opts.delay !== undefined) state.delay = opts.delay;
+}
+
+function now(): string {
+  // Horodatage strictement croissant pour un ordre déterministe.
+  const t = Date.now() + state.seq;
+  return new Date(t).toISOString();
+}
+
+function newId(prefix: string): string {
+  state.seq += 1;
+  return `${prefix}_${state.seq.toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function emit<E extends keyof Events>(event: E, payload: Events[E]): void {
+  for (const h of state.listeners[event] as Set<Handler<E>>) h(payload);
+}
+
+export function mockListen<E extends keyof Events>(event: E, handler: Handler<E>): () => void {
+  const set = state.listeners[event] as Set<Handler<E>>;
+  set.add(handler);
+  return () => set.delete(handler);
+}
+
+function notFound(what: string): never {
+  throw { code: "not_found", message: `${what} introuvable` };
+}
+
+function conv(id: string): Conv {
+  return state.conversations.get(id) ?? notFound("Conversation");
+}
+
+const MODELS: Record<string, ModelEntry[]> = {
+  demo: [
+    {
+      id: "demo/echo-large",
+      source: "demo",
+      model: "echo-large",
+      displayName: "Echo Large",
+      kind: "cloud",
+      capabilities: { vision: true, tools: true, jsonMode: true, reasoning: true, maxContext: 200000 },
     },
-    privacy: {
-      privacy_mode: false,
+    {
+      id: "demo/echo-mini",
+      source: "demo",
+      model: "echo-mini",
+      displayName: "Echo Mini",
+      kind: "cloud",
+      capabilities: { vision: false, tools: true, jsonMode: true, reasoning: false, maxContext: 128000 },
     },
+  ],
+  ollama: [
+    {
+      id: "ollama/llama3.2:3b",
+      source: "ollama",
+      model: "llama3.2:3b",
+      displayName: "llama3.2:3b",
+      kind: "local_server",
+      capabilities: { vision: false, tools: true, jsonMode: true, reasoning: false, maxContext: 131072 },
+    },
+  ],
+};
+
+function reply(text: string): { thinking: string; answer: string } {
+  const q = text.trim().slice(0, 120);
+  return {
+    thinking: `L'utilisateur demande : « ${q} ». Je structure une réponse courte avec un exemple de code et une formule.`,
+    answer: [
+      `Réponse simulée à : **${q}**`,
+      "",
+      "| Élément | Valeur |",
+      "|---|---|",
+      "| Backend | simulé (navigateur) |",
+      "| Streaming | oui |",
+      "",
+      "```ts",
+      "const somme = (a: number, b: number): number => a + b;",
+      "```",
+      "",
+      "Et une formule : $e^{i\\pi} + 1 = 0$.",
+    ].join("\n"),
+  };
+}
+
+/** Découpe en morceaux de 1 à 4 mots pour imiter des tokens. */
+function tokens(s: string): string[] {
+  const parts = s.match(/\S+\s*|\s+/g) ?? [];
+  const out: string[] = [];
+  for (let i = 0; i < parts.length; i += 3) out.push(parts.slice(i, i + 3).join(""));
+  return out;
+}
+
+function startStream(c: Conv, assistant: MessageNode, prompt: string): void {
+  const { thinking, answer } = reply(prompt);
+  const chunks: ChatChunk[] = [
+    ...tokens(thinking).map((t): ChatChunk => ({ type: "thinking_delta", text: t })),
+    ...tokens(answer).map((t): ChatChunk => ({ type: "text_delta", text: t })),
+  ];
+  let i = 0;
+  let text = "";
+  let think = "";
+  const step = (): void => {
+    const node = c.messages.find((m) => m.id === assistant.id);
+    if (!node || node.status !== "streaming") return;
+    const chunk = chunks[i];
+    if (chunk) {
+      i += 1;
+      if (chunk.type === "text_delta") text += chunk.text;
+      if (chunk.type === "thinking_delta") think += chunk.text;
+      node.content = [
+        ...(think ? [{ type: "thinking" as const, text: think }] : []),
+        ...(text ? [{ type: "text" as const, text }] : []),
+      ];
+      emit("chat:chunk", { conversationId: c.summary.id, messageId: node.id, chunk });
+      state.timers.set(node.id, setTimeout(step, state.delay));
+      return;
+    }
+    const usage = { input_tokens: Math.ceil(prompt.length / 4), output_tokens: chunks.length };
+    emit("chat:chunk", { conversationId: c.summary.id, messageId: node.id, chunk: { type: "usage", usage } });
+    emit("chat:chunk", {
+      conversationId: c.summary.id,
+      messageId: node.id,
+      chunk: { type: "finish", reason: "stop" },
+    });
+    node.status = "complete";
+    node.usage = usage;
+    state.timers.delete(node.id);
+    emit("chat:done", {
+      conversationId: c.summary.id,
+      messageId: node.id,
+      status: "complete",
+      error: null,
+      usage,
+      model: node.model ?? "",
+    });
+  };
+  state.timers.set(assistant.id, setTimeout(step, state.delay));
+}
+
+function assertModel(model: string): void {
+  const [source] = model.split("/");
+  const p = source ? state.providers.get(source) : undefined;
+  if (!p || !p.config.enabled) {
+    throw { code: "model_not_found", message: `Modèle inconnu : ${model}` };
   }
 }
 
-export async function mockNewConversation(): Promise<string> {
-  const id = generateId()
-  const now = new Date().toISOString()
-
-  const summary: ConversationSummary = {
-    id,
-    title: 'New Conversation',
-    created_at: now,
-    updated_at: now,
-    pinned: false,
-    preview: '',
-  }
-
-  const detail: ConversationDetail = {
-    id,
-    title: 'New Conversation',
-    messages: [],
-  }
-
-  mockStore.conversations.set(id, { summary, detail })
-  return id
+function touch(c: Conv): void {
+  c.summary.updatedAt = now();
 }
 
-export async function mockListConversations(query?: string): Promise<ConversationSummary[]> {
-  let results = Array.from(mockStore.conversations.values()).map((c) => c.summary)
-
-  if (query) {
-    const q = query.toLowerCase()
-    results = results.filter((c) => c.title.toLowerCase().includes(q) || c.preview.toLowerCase().includes(q))
+function exportMarkdown(c: Conv): string {
+  const lines = [`# ${c.summary.title}`, ""];
+  for (const m of activePath(c.messages, c.activeLeafId)) {
+    lines.push(`## ${m.role === "user" ? "Utilisateur" : "Assistant"}`, "");
+    for (const b of m.content) if (b.type === "text") lines.push(b.text, "");
   }
-
-  return results.sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
+  return lines.join("\n");
 }
 
-export async function mockGetConversation(id: string): Promise<ConversationDetail> {
-  const data = mockStore.conversations.get(id)
-  if (!data) throw new Error(`Conversation ${id} not found`)
-  return data.detail
-}
+type Impl = { [K in keyof Commands]: (args: Commands[K][0]) => Commands[K][1] };
 
-export async function mockRenameConversation(id: string, title: string): Promise<void> {
-  const data = mockStore.conversations.get(id)
-  if (!data) throw new Error(`Conversation ${id} not found`)
-  data.summary.title = title
-  data.detail.title = title
-  data.summary.updated_at = new Date().toISOString()
-}
-
-export async function mockDeleteConversation(id: string): Promise<void> {
-  mockStore.conversations.delete(id)
-}
-
-export async function mockPinConversation(id: string, pinned: boolean): Promise<void> {
-  const data = mockStore.conversations.get(id)
-  if (!data) throw new Error(`Conversation ${id} not found`)
-  data.summary.pinned = pinned
-}
-
-export async function mockSendMessage(
-  conversationId: string,
-  model: string,
-  content: string,
-  _parentMessageId?: string
-): Promise<void> {
-  const data = mockStore.conversations.get(conversationId)
-  if (!data) throw new Error(`Conversation ${conversationId} not found`)
-
-  // Add user message
-  const userMsg: MessageNode = {
-    id: generateId(),
-    conversation_id: conversationId,
-    parent_id: _parentMessageId || null,
-    role: 'user' as Role,
-    content: [{ type: 'text', text: content }],
-    model: null,
-    created_at: new Date().toISOString(),
-    children: [],
-  }
-
-  if (!_parentMessageId) {
-    data.detail.messages.push(userMsg)
-  } else {
-    const parent = findMessage(data.detail.messages, _parentMessageId)
-    if (parent) parent.children.push(userMsg)
-  }
-
-  // Simulate assistant response with streaming
-  const assistantMsgId = generateId()
-  const assistantMsg: MessageNode = {
-    id: assistantMsgId,
-    conversation_id: conversationId,
-    parent_id: userMsg.id,
-    role: 'assistant' as Role,
-    content: [{ type: 'text', text: '' }],
-    model,
-    created_at: new Date().toISOString(),
-    children: [],
-  }
-
-  userMsg.children.push(assistantMsg)
-
-  // Simulate streaming with mock chunks
-  const response = `Mock response from ${model}: I'm a mock assistant responding to: "${content}"\n\nThis is a simulated response for development purposes.`
-
-  for (const char of response) {
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    const listeners = mockStore.chatListeners.get(conversationId)
-    if (listeners) {
-      listeners.onChunk({
-        conversation_id: conversationId,
-        message_id: assistantMsgId,
-        delta: { type: 'text_delta', text: char },
-      })
-      if (assistantMsg.content[0].type === 'text') {
-        assistantMsg.content[0].text += char
+const impl: Impl = {
+  list_models: () =>
+    [...state.providers.values()]
+      .filter((p) => p.config.enabled)
+      .flatMap((p) => MODELS[p.config.id] ?? []),
+  list_providers: () => [...state.providers.values()].map((p) => structuredClone(p)),
+  save_provider: ({ config, apiKey }) => {
+    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(config.id)) {
+      throw { code: "invalid_request", message: "Identifiant de provider invalide" };
+    }
+    const prev = state.providers.get(config.id);
+    const hasApiKey = apiKey === "" ? false : apiKey ? true : (prev?.hasApiKey ?? false);
+    const entry: ProviderEntry = { config: structuredClone(config), hasApiKey };
+    state.providers.set(config.id, entry);
+    return structuredClone(entry);
+  },
+  delete_provider: ({ id }) => {
+    state.providers.delete(id);
+    return null;
+  },
+  test_provider: ({ id }) => {
+    const p = state.providers.get(id);
+    if (!p) notFound("Provider");
+    if (id === "ollama") {
+      return { ok: false, error: { code: "network", message: "Ollama ne répond pas (simulé)" } };
+    }
+    return { ok: true, modelCount: (MODELS[id] ?? []).length };
+  },
+  list_conversations: ({ query }) => {
+    const q = query?.trim().toLowerCase();
+    return [...state.conversations.values()]
+      .filter(
+        (c) =>
+          !q ||
+          c.summary.title.toLowerCase().includes(q) ||
+          c.messages.some((m) =>
+            m.content.some((b) => b.type === "text" && b.text.toLowerCase().includes(q)),
+          ),
+      )
+      .map((c) => structuredClone(c.summary))
+      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+  },
+  get_conversation: ({ id }) => {
+    const c = conv(id);
+    return structuredClone({
+      conversation: c.summary,
+      messages: c.messages,
+      activeLeafId: c.activeLeafId,
+    });
+  },
+  create_conversation: ({ model }) => {
+    const t = now();
+    const summary: ConversationSummary = {
+      id: newId("conv"),
+      title: "Nouvelle conversation",
+      model: model ?? null,
+      pinned: false,
+      tags: [],
+      createdAt: t,
+      updatedAt: t,
+    };
+    state.conversations.set(summary.id, { summary, messages: [], activeLeafId: null });
+    return structuredClone(summary);
+  },
+  rename_conversation: ({ id, title }) => {
+    const c = conv(id);
+    c.summary.title = title.trim() || c.summary.title;
+    touch(c);
+    return null;
+  },
+  set_conversation_pinned: ({ id, pinned }) => {
+    conv(id).summary.pinned = pinned;
+    return null;
+  },
+  delete_conversation: ({ id }) => {
+    const c = state.conversations.get(id);
+    for (const m of c?.messages ?? []) {
+      const t = state.timers.get(m.id);
+      if (t) clearTimeout(t);
+    }
+    state.conversations.delete(id);
+    return null;
+  },
+  export_conversation: ({ id, format }) => {
+    const c = conv(id);
+    return format === "json"
+      ? JSON.stringify({ conversation: c.summary, messages: c.messages }, null, 2)
+      : exportMarkdown(c);
+  },
+  set_active_leaf: ({ conversationId, leafId }) => {
+    const c = conv(conversationId);
+    if (!c.messages.some((m) => m.id === leafId)) notFound("Message");
+    c.activeLeafId = leafId;
+    return null;
+  },
+  send_message: ({ conversationId, parentId, text, model }) => {
+    const c = conv(conversationId);
+    assertModel(model);
+    const first = c.messages.length === 0;
+    const user: MessageNode = {
+      id: newId("msg"),
+      parentId,
+      role: "user",
+      content: [{ type: "text", text }],
+      model: null,
+      status: "complete",
+      error: null,
+      usage: null,
+      createdAt: now(),
+    };
+    const assistant: MessageNode = {
+      id: newId("msg"),
+      parentId: user.id,
+      role: "assistant",
+      content: [],
+      model,
+      status: "streaming",
+      error: null,
+      usage: null,
+      createdAt: now(),
+    };
+    c.messages.push(user, assistant);
+    c.activeLeafId = assistant.id;
+    c.summary.model = model;
+    touch(c);
+    startStream(c, assistant, text);
+    if (first) {
+      const title = text.replace(/\s+/g, " ").trim().slice(0, 48) || "Nouvelle conversation";
+      c.summary.title = title;
+      setTimeout(() => emit("chat:title", { conversationId, title }), 0);
+    }
+    return structuredClone({ userMessage: user, assistantMessage: assistant });
+  },
+  regenerate: ({ conversationId, userMessageId, model }) => {
+    const c = conv(conversationId);
+    assertModel(model);
+    const user = c.messages.find((m) => m.id === userMessageId && m.role === "user");
+    if (!user) notFound("Message utilisateur");
+    const assistant: MessageNode = {
+      id: newId("msg"),
+      parentId: user.id,
+      role: "assistant",
+      content: [],
+      model,
+      status: "streaming",
+      error: null,
+      usage: null,
+      createdAt: now(),
+    };
+    c.messages.push(assistant);
+    c.activeLeafId = assistant.id;
+    touch(c);
+    const prompt = user.content.find((b) => b.type === "text");
+    startStream(c, assistant, prompt?.type === "text" ? prompt.text : "");
+    return structuredClone({ assistantMessage: assistant });
+  },
+  stop_generation: ({ messageId }) => {
+    const t = state.timers.get(messageId);
+    if (t) clearTimeout(t);
+    state.timers.delete(messageId);
+    for (const c of state.conversations.values()) {
+      const m = c.messages.find((x) => x.id === messageId);
+      if (m && m.status === "streaming") {
+        m.status = "cancelled";
+        emit("chat:done", {
+          conversationId: c.summary.id,
+          messageId,
+          status: "cancelled",
+          error: null,
+          usage: null,
+          model: m.model ?? "",
+        });
       }
     }
-  }
+    return null;
+  },
+  get_settings: () => structuredClone(state.settings),
+  save_settings: ({ settings }) => {
+    if (!/^#[0-9a-fA-F]{6}$/.test(settings.appearance.accent)) {
+      throw { code: "invalid_request", message: "Couleur d'accent invalide" };
+    }
+    if (settings.server.port < 1024) {
+      throw { code: "invalid_request", message: "Le port du serveur doit être ≥ 1024" };
+    }
+    state.settings = structuredClone(settings);
+    return structuredClone(state.settings);
+  },
+  server_status: () => ({
+    running: state.settings.server.enabled,
+    url: state.settings.server.enabled ? `http://127.0.0.1:${state.settings.server.port}/v1` : null,
+    port: state.settings.server.port,
+    requireToken: state.settings.server.requireToken,
+    hasToken: state.hasToken,
+    error: null,
+  }),
+  regenerate_server_token: () => {
+    state.hasToken = true;
+    const bytes = new Uint8Array(24);
+    crypto.getRandomValues(bytes);
+    return "cfl_" + [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+  },
+};
 
-  const listeners = mockStore.chatListeners.get(conversationId)
-  if (listeners) {
-    listeners.onDone({
-      conversation_id: conversationId,
-      message_id: assistantMsgId,
-      finish_reason: 'stop',
-      usage: { input_tokens: 0, output_tokens: 0 },
-    })
-  }
-}
-
-function findMessage(messages: MessageNode[], id: string): MessageNode | null {
-  for (const msg of messages) {
-    if (msg.id === id) return msg
-    const found = findMessage(msg.children, id)
-    if (found) return found
-  }
-  return null
-}
-
-export async function mockGetProviders(): Promise<ProviderEntry[]> {
-  return Array.from(mockStore.providers.values())
-}
-
-export async function mockSaveProvider(provider: ProviderEntry): Promise<void> {
-  mockStore.providers.set(provider.id, provider)
-}
-
-export async function mockDeleteProvider(id: string): Promise<void> {
-  mockStore.providers.delete(id)
-}
-
-export async function mockTestProvider(_id: string): Promise<ProviderTestResult> {
-  return {
-    success: true,
-    message: 'Mock provider test passed',
-  }
-}
-
-export async function mockListModels(): Promise<ModelEntry[]> {
-  return [
-    {
-      id: 'openai/gpt-4o',
-      source: 'cloud',
-      name: 'GPT-4 Omni',
-      capabilities: {
-        vision: true,
-        tools: true,
-        reasoning: false,
-        max_context: 128000,
-      },
-    },
-    {
-      id: 'anthropic/claude-3-sonnet',
-      source: 'cloud',
-      name: 'Claude 3 Sonnet',
-      capabilities: {
-        vision: true,
-        tools: true,
-        reasoning: true,
-        max_context: 200000,
-      },
-    },
-  ]
-}
-
-export async function mockGetSettings(): Promise<AppSettings> {
-  if (!mockStore.settings) throw new Error('Settings not initialized')
-  return mockStore.settings
-}
-
-export async function mockSaveSettings(settings: AppSettings): Promise<void> {
-  mockStore.settings = settings
-}
-
-export async function mockServerStatus(): Promise<ServerStatus> {
-  return {
-    running: false,
-    port: 11500,
-    models_loaded: 0,
-  }
-}
-
-export async function mockOnChatChunk(
-  callback: (event: ChatChunkEvent) => void
-): Promise<() => void> {
-  const id = generateId()
-  const listeners = mockStore.chatListeners.get(id) || { onChunk: callback, onDone: () => {} }
-  listeners.onChunk = callback
-  mockStore.chatListeners.set(id, listeners)
-
-  return () => {
-    mockStore.chatListeners.delete(id)
-  }
-}
-
-export async function mockOnChatDone(
-  callback: (event: ChatDoneEvent) => void
-): Promise<() => void> {
-  const id = generateId()
-  const listeners = mockStore.chatListeners.get(id) || { onChunk: () => {}, onDone: callback }
-  listeners.onDone = callback
-  mockStore.chatListeners.set(id, listeners)
-
-  return () => {
-    mockStore.chatListeners.delete(id)
-  }
+export async function mockCall<K extends keyof Commands>(
+  cmd: K,
+  args: Commands[K][0],
+): Promise<Commands[K][1]> {
+  // Asynchrone comme l'IPC réelle.
+  await Promise.resolve();
+  const fn = impl[cmd] as (a: Commands[K][0]) => Commands[K][1];
+  return fn(args);
 }
