@@ -1,0 +1,564 @@
+//! État de l'application et opérations du contrat IPC, indépendantes de
+//! Tauri (testables avec un stockage en mémoire).
+
+use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use confluo_core::router::Router;
+use confluo_core::{ContentBlock, Role, SourceKind};
+use confluo_providers::{ProviderConfig, build_provider};
+use confluo_server::{RequestLog, RequestSink, ServerConfig, ServerHandle};
+use confluo_store::{
+    ApiError, AppSettings, ConversationDetail, ConversationSummary, MessageNode, MessageStatus,
+    NewMessage, RequestRecord, SERVER_TOKEN_ACCOUNT, SecretStore, Store, build_router, db_path,
+    provider_account, reload_router,
+};
+use serde::Serialize;
+use tokio_util::sync::CancellationToken;
+
+use crate::chat::{ChatEvents, Generation, TitleEvent, title_from};
+use crate::error::{CmdError, CmdResult};
+
+const DEFAULT_TITLE: &str = "Nouvelle conversation";
+
+// ---------- DTO (camelCase, cf. app/src/lib/contract.ts) ----------
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelCapabilitiesDto {
+    pub vision: bool,
+    pub tools: bool,
+    pub json_mode: bool,
+    pub reasoning: bool,
+    pub max_context: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelEntry {
+    pub id: String,
+    pub source: String,
+    pub model: String,
+    pub display_name: String,
+    pub kind: SourceKind,
+    pub capabilities: ModelCapabilitiesDto,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderEntry {
+    pub config: ProviderConfig,
+    pub has_api_key: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderTestResult {
+    pub ok: bool,
+    pub error: Option<ApiError>,
+    pub model_count: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerStatus {
+    pub running: bool,
+    pub url: Option<String>,
+    pub port: u16,
+    pub require_token: bool,
+    pub has_token: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendResult {
+    pub user_message: MessageNode,
+    pub assistant_message: MessageNode,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegenerateResult {
+    pub assistant_message: MessageNode,
+}
+
+// ---------- Journal des requêtes du serveur ----------
+
+struct StoreSink(Store);
+
+impl RequestSink for StoreSink {
+    fn record(&self, log: RequestLog) {
+        let store = self.0.clone();
+        tokio::spawn(async move {
+            let rec = RequestRecord {
+                id: uuid::Uuid::now_v7().to_string(),
+                ts: confluo_store::db::now(),
+                source: log.source,
+                model: log.model,
+                input_tokens: log.input_tokens,
+                output_tokens: log.output_tokens,
+                latency_ms: Some(log.latency_ms),
+                status: log.status,
+                error_redacted: log.error,
+                client: log.client,
+            };
+            if let Err(e) = store.log_request(&rec).await {
+                tracing::warn!(error = %e, "journal des requêtes indisponible");
+            }
+        });
+    }
+}
+
+#[derive(Default)]
+struct ServerSlot {
+    handle: Option<ServerHandle>,
+    error: Option<String>,
+}
+
+/// Token aléatoire (2 × UUID v4 = 244 bits d'aléa).
+pub fn new_token() -> String {
+    format!(
+        "cfl_{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
+pub struct AppState {
+    pub store: Store,
+    pub secrets: Arc<dyn SecretStore>,
+    pub router: Arc<Router>,
+    server: tokio::sync::Mutex<ServerSlot>,
+    generations: Mutex<HashMap<String, CancellationToken>>,
+}
+
+impl AppState {
+    pub async fn open(data_dir: &Path, secrets: Arc<dyn SecretStore>) -> anyhow::Result<Self> {
+        let store = Store::open(&db_path(data_dir)).await?;
+        Self::with_store(store, secrets).await
+    }
+
+    pub async fn with_store(store: Store, secrets: Arc<dyn SecretStore>) -> anyhow::Result<Self> {
+        let router = build_router(&store, secrets.as_ref()).await?;
+        Ok(Self {
+            store,
+            secrets,
+            router,
+            server: tokio::sync::Mutex::new(ServerSlot::default()),
+            generations: Mutex::new(HashMap::new()),
+        })
+    }
+
+    async fn reload(&self) -> CmdResult<()> {
+        reload_router(&self.router, &self.store, self.secrets.as_ref()).await?;
+        Ok(())
+    }
+
+    // ---------- Modèles et providers ----------
+
+    pub async fn list_models(&self) -> Vec<ModelEntry> {
+        self.router
+            .list_models()
+            .await
+            .into_iter()
+            .map(|m| {
+                let c = m.info.capabilities;
+                ModelEntry {
+                    id: m.reference.to_string(),
+                    source: m.reference.source.clone(),
+                    model: m.reference.model.clone(),
+                    display_name: m.info.display_name.clone(),
+                    kind: m.kind,
+                    capabilities: ModelCapabilitiesDto {
+                        vision: c.vision,
+                        tools: c.tools,
+                        json_mode: c.json_mode,
+                        reasoning: c.reasoning,
+                        max_context: c.max_context,
+                    },
+                }
+            })
+            .collect()
+    }
+
+    async fn has_key(&self, id: &str) -> bool {
+        matches!(self.secrets.get(&provider_account(id)).await, Ok(Some(_)))
+    }
+
+    pub async fn list_providers(&self) -> CmdResult<Vec<ProviderEntry>> {
+        let mut out = Vec::new();
+        for config in self.store.list_providers().await? {
+            let has_api_key = self.has_key(&config.id).await;
+            out.push(ProviderEntry {
+                config,
+                has_api_key,
+            });
+        }
+        Ok(out)
+    }
+
+    /// `api_key` : `None` = inchangée, `Some("")` = supprimée.
+    pub async fn save_provider(
+        &self,
+        config: ProviderConfig,
+        api_key: Option<String>,
+    ) -> CmdResult<ProviderEntry> {
+        config.validate()?;
+        self.store.save_provider(&config).await?;
+        let account = provider_account(&config.id);
+        match api_key.as_deref().map(str::trim) {
+            Some("") => self.secrets.delete(&account).await?,
+            Some(k) => self.secrets.set(&account, k).await?,
+            None => {}
+        }
+        self.reload().await?;
+        let has_api_key = self.has_key(&config.id).await;
+        Ok(ProviderEntry {
+            config,
+            has_api_key,
+        })
+    }
+
+    pub async fn delete_provider(&self, id: &str) -> CmdResult<()> {
+        self.store.delete_provider(id).await?;
+        if let Err(e) = self.secrets.delete(&provider_account(id)).await {
+            tracing::warn!(provider = %id, error = %e, "suppression de la clé impossible");
+        }
+        self.reload().await
+    }
+
+    pub async fn test_provider(&self, id: &str) -> CmdResult<ProviderTestResult> {
+        let cfg = self.store.get_provider(id).await?;
+        let key = self.secrets.get(&provider_account(id)).await?;
+        let result = match build_provider(&cfg, key) {
+            Err(e) => Err(e),
+            Ok(p) => p.list_models().await,
+        };
+        Ok(match result {
+            Ok(models) => ProviderTestResult {
+                ok: true,
+                error: None,
+                model_count: Some(models.len()),
+            },
+            Err(e) => ProviderTestResult {
+                ok: false,
+                error: Some(ApiError::from(&e)),
+                model_count: None,
+            },
+        })
+    }
+
+    // ---------- Conversations ----------
+
+    pub async fn list_conversations(
+        &self,
+        query: Option<String>,
+    ) -> CmdResult<Vec<ConversationSummary>> {
+        Ok(self.store.list_conversations(query.as_deref(), 500).await?)
+    }
+
+    pub async fn get_conversation(&self, id: &str) -> CmdResult<ConversationDetail> {
+        Ok(self.store.conversation_detail(id).await?)
+    }
+
+    pub async fn create_conversation(
+        &self,
+        model: Option<String>,
+    ) -> CmdResult<ConversationSummary> {
+        Ok(self.store.create_conversation(model.as_deref()).await?)
+    }
+
+    pub async fn delete_conversation(&self, id: &str) -> CmdResult<()> {
+        // Arrête les générations en cours de cette conversation.
+        for m in self.store.list_messages(id).await? {
+            if m.status == MessageStatus::Streaming {
+                self.stop_generation(&m.id);
+            }
+        }
+        Ok(self.store.delete_conversation(id).await?)
+    }
+
+    pub async fn export_conversation(&self, id: &str, format: &str) -> CmdResult<String> {
+        match format {
+            "markdown" => Ok(self.store.export_markdown(id).await?),
+            "json" => Ok(self.store.export_json(id).await?),
+            other => Err(CmdError::invalid(format!(
+                "format d'export inconnu : {other}"
+            ))),
+        }
+    }
+
+    // ---------- Génération ----------
+
+    fn spawn_generation(
+        &self,
+        events: Arc<dyn ChatEvents>,
+        conversation_id: &str,
+        assistant: &MessageNode,
+        parent_id: &str,
+        model: &str,
+        on_done: impl FnOnce() + Send + 'static,
+    ) {
+        let cancel = CancellationToken::new();
+        if let Ok(mut g) = self.generations.lock() {
+            g.insert(assistant.id.clone(), cancel.clone());
+        }
+        let generation = Generation {
+            store: self.store.clone(),
+            router: self.router.clone(),
+            events,
+            conversation_id: conversation_id.to_string(),
+            message_id: assistant.id.clone(),
+            parent_id: parent_id.to_string(),
+            model: model.to_string(),
+            cancel,
+        };
+        tokio::spawn(async move {
+            generation.run().await;
+            on_done();
+        });
+    }
+
+    fn forget(self: &Arc<Self>, message_id: String) -> impl FnOnce() + Send + 'static {
+        let me = Arc::downgrade(self);
+        move || {
+            if let Some(me) = me.upgrade()
+                && let Ok(mut g) = me.generations.lock()
+            {
+                g.remove(&message_id);
+            }
+        }
+    }
+
+    pub async fn send_message(
+        self: &Arc<Self>,
+        events: Arc<dyn ChatEvents>,
+        conversation_id: &str,
+        parent_id: Option<String>,
+        text: &str,
+        model: &str,
+    ) -> CmdResult<SendResult> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(CmdError::invalid("message vide"));
+        }
+        if model.trim().is_empty() {
+            return Err(CmdError::invalid("aucun modèle sélectionné"));
+        }
+        let conv = self.store.get_conversation(conversation_id).await?;
+        let first = conv.title == DEFAULT_TITLE && parent_id.is_none();
+        let user = self
+            .store
+            .insert_message(NewMessage {
+                conversation_id: conversation_id.to_string(),
+                parent_id,
+                role: Role::User,
+                content: vec![ContentBlock::text(text)],
+                model: None,
+                status: MessageStatus::Complete,
+            })
+            .await?;
+        let assistant = self
+            .insert_assistant(conversation_id, &user.id, model)
+            .await?;
+        self.store
+            .set_conversation_model(conversation_id, Some(model))
+            .await?;
+        if first {
+            let title = title_from(text);
+            if !title.is_empty() {
+                self.store
+                    .rename_conversation(conversation_id, &title)
+                    .await?;
+                events.title(TitleEvent {
+                    conversation_id: conversation_id.to_string(),
+                    title,
+                });
+            }
+        }
+        let done = self.forget(assistant.id.clone());
+        self.spawn_generation(events, conversation_id, &assistant, &user.id, model, done);
+        Ok(SendResult {
+            user_message: user,
+            assistant_message: assistant,
+        })
+    }
+
+    async fn insert_assistant(
+        &self,
+        conversation_id: &str,
+        parent: &str,
+        model: &str,
+    ) -> CmdResult<MessageNode> {
+        Ok(self
+            .store
+            .insert_message(NewMessage {
+                conversation_id: conversation_id.to_string(),
+                parent_id: Some(parent.to_string()),
+                role: Role::Assistant,
+                content: Vec::new(),
+                model: Some(model.to_string()),
+                status: MessageStatus::Streaming,
+            })
+            .await?)
+    }
+
+    pub async fn regenerate(
+        self: &Arc<Self>,
+        events: Arc<dyn ChatEvents>,
+        conversation_id: &str,
+        user_message_id: &str,
+        model: &str,
+    ) -> CmdResult<RegenerateResult> {
+        let user = self.store.get_message(user_message_id).await?;
+        if user.role != Role::User
+            || self.store.message_conversation(user_message_id).await? != conversation_id
+        {
+            return Err(CmdError::invalid(
+                "le message à régénérer doit être un message utilisateur de la conversation",
+            ));
+        }
+        let assistant = self
+            .insert_assistant(conversation_id, &user.id, model)
+            .await?;
+        self.store
+            .set_conversation_model(conversation_id, Some(model))
+            .await?;
+        let done = self.forget(assistant.id.clone());
+        self.spawn_generation(events, conversation_id, &assistant, &user.id, model, done);
+        Ok(RegenerateResult {
+            assistant_message: assistant,
+        })
+    }
+
+    pub fn stop_generation(&self, message_id: &str) {
+        if let Ok(g) = self.generations.lock()
+            && let Some(t) = g.get(message_id)
+        {
+            t.cancel();
+        }
+    }
+
+    pub fn active_generations(&self) -> usize {
+        self.generations.lock().map(|g| g.len()).unwrap_or_default()
+    }
+
+    // ---------- Réglages ----------
+
+    pub async fn save_settings(&self, settings: AppSettings) -> CmdResult<AppSettings> {
+        settings.validate().map_err(CmdError::invalid)?;
+        let previous = self.store.get_settings().await?;
+        self.store.save_settings(&settings).await?;
+        self.reload().await?;
+        if previous.server != settings.server {
+            self.restart_server().await;
+        }
+        Ok(self.store.get_settings().await?)
+    }
+
+    // ---------- Serveur local intégré ----------
+
+    /// (Re)démarre le serveur selon les réglages. Les erreurs (port occupé,
+    /// jeton manquant…) sont conservées pour `server_status`.
+    pub async fn restart_server(&self) {
+        let mut slot = self.server.lock().await;
+        if let Some(h) = slot.handle.take() {
+            h.shutdown().await;
+        }
+        slot.error = None;
+        let settings = match self.store.get_settings().await {
+            Ok(s) => s,
+            Err(e) => {
+                slot.error = Some(e.to_string());
+                return;
+            }
+        };
+        if !settings.server.enabled {
+            return;
+        }
+        let token = if settings.server.require_token {
+            match self.secrets.get(SERVER_TOKEN_ACCOUNT).await {
+                Ok(Some(t)) => Some(t),
+                Ok(None) => {
+                    slot.error = Some("jeton requis mais absent : générez-en un".into());
+                    return;
+                }
+                Err(e) => {
+                    slot.error = Some(e.to_string());
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        let cfg = ServerConfig {
+            bind: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), settings.server.port),
+            token,
+            cors_origins: settings.server.cors_origins.clone(),
+            log_prompts: settings.server.log_prompts,
+            ..Default::default()
+        };
+        match confluo_server::serve(
+            cfg,
+            self.router.clone(),
+            Arc::new(StoreSink(self.store.clone())),
+        )
+        .await
+        {
+            Ok(h) => {
+                tracing::info!(url = %h.base_url(), "serveur local démarré");
+                slot.handle = Some(h);
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "serveur local non démarré");
+                slot.error = Some(e.to_string());
+            }
+        }
+    }
+
+    pub async fn server_status(&self) -> CmdResult<ServerStatus> {
+        let settings = self.store.get_settings().await?;
+        let has_token = matches!(self.secrets.get(SERVER_TOKEN_ACCOUNT).await, Ok(Some(_)));
+        let slot = self.server.lock().await;
+        let running = slot.handle.as_ref().is_some_and(ServerHandle::is_running);
+        Ok(ServerStatus {
+            running,
+            url: slot
+                .handle
+                .as_ref()
+                .filter(|_| running)
+                .map(ServerHandle::base_url),
+            port: slot
+                .handle
+                .as_ref()
+                .map_or(settings.server.port, |h| h.addr().port()),
+            require_token: settings.server.require_token,
+            has_token,
+            error: slot.error.clone(),
+        })
+    }
+
+    pub async fn regenerate_server_token(&self) -> CmdResult<String> {
+        let token = new_token();
+        self.secrets.set(SERVER_TOKEN_ACCOUNT, &token).await?;
+        if self.store.get_settings().await?.server.require_token {
+            self.restart_server().await;
+        }
+        Ok(token)
+    }
+
+    /// Arrêt propre : annule les générations et arrête le serveur.
+    pub async fn shutdown(&self) {
+        if let Ok(g) = self.generations.lock() {
+            for t in g.values() {
+                t.cancel();
+            }
+        }
+        if let Some(h) = self.server.lock().await.handle.take() {
+            h.shutdown().await;
+        }
+    }
+}

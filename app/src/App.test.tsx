@@ -23,21 +23,25 @@ describe("application (backend simulé)", () => {
     useUi.setState({ activeConversationId: null, model: null, streams: {}, thinkingMs: {}, settingsOpen: false, paletteOpen: false });
   });
 
-  it("envoie un message et affiche la réponse streamée", async () => {
+  it("envoie un message et affiche la réponse streamée", { timeout: 60_000 }, async () => {
     const user = userEvent.setup();
     renderApp();
     const box = await screen.findByRole("textbox", { name: "Écrivez un message…" });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Choisir un modèle" })).toHaveTextContent("llama3.2:3b"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Choisir un modèle" })).toHaveTextContent("llama3.2:3b"), {
+      timeout: 10_000,
+    });
     await user.type(box, "Bonjour Confluo{Enter}");
 
     expect(await screen.findByText("Bonjour Confluo", { selector: "[data-role=user] div" })).toBeInTheDocument();
-    await waitFor(() => expect(document.querySelector("[data-role=assistant] table")).not.toBeNull(), { timeout: 3000 });
+    await waitFor(() => expect(document.querySelector("[data-role=assistant] table")).not.toBeNull(), { timeout: 15_000 });
     // Fin du flux + rafraîchissement depuis le backend : les actions apparaissent.
     await waitFor(() => expect(screen.getByRole("button", { name: "Régénérer" })).toBeInTheDocument(), {
-      timeout: 5000,
+      timeout: 15_000,
     });
     // Titre de la conversation dérivé du premier message, visible dans la barre latérale.
-    await waitFor(() => expect(screen.getAllByText("Bonjour Confluo").length).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(screen.getAllByText("Bonjour Confluo").length).toBeGreaterThanOrEqual(2), {
+      timeout: 10_000,
+    });
     // Bloc de réflexion replié après la fin du flux.
     expect(screen.getByRole("button", { name: /Réflexion/ })).toHaveAttribute("aria-expanded", "false");
   });

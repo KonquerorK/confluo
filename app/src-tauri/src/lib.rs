@@ -1,0 +1,135 @@
+//! Application desktop Confluo (Tauri 2) : fenêtre, barre système, instance
+//! unique, serveur local intégré et commandes IPC.
+
+pub mod chat;
+pub mod commands;
+pub mod error;
+pub mod state;
+
+use std::sync::Arc;
+
+use confluo_core::redact::RedactingMakeWriter;
+use confluo_store::{KeyringSecretStore, default_data_dir};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+
+use crate::state::AppState;
+
+fn init_logging() {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+        tracing_subscriber::EnvFilter::new("warn,confluo_desktop_lib=info,confluo_server=info")
+    });
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(RedactingMakeWriter::new(std::io::stderr))
+        .with_target(false)
+        .try_init();
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+fn create_tray(app: &AppHandle) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "Afficher Confluo", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quitter Confluo", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("Confluo")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id.as_ref() {
+            "show" => show_main(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = e
+            {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+pub fn run() {
+    init_logging();
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main(app)
+        }))
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let dir = default_data_dir();
+            let state =
+                tauri::async_runtime::block_on(AppState::open(&dir, Arc::new(KeyringSecretStore)))?;
+            tracing::info!(data_dir = %dir.display(), "Confluo démarré");
+            let state = Arc::new(state);
+            app.manage(state.clone());
+            tauri::async_runtime::spawn(async move { state.restart_server().await });
+            create_tray(app.handle())?;
+            Ok(())
+        })
+        // Fermer la fenêtre la masque : le serveur local reste disponible
+        // (quitter via l'icône de la barre système).
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == "main"
+            {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::list_models,
+            commands::list_providers,
+            commands::save_provider,
+            commands::delete_provider,
+            commands::test_provider,
+            commands::list_conversations,
+            commands::get_conversation,
+            commands::create_conversation,
+            commands::rename_conversation,
+            commands::set_conversation_pinned,
+            commands::delete_conversation,
+            commands::export_conversation,
+            commands::set_active_leaf,
+            commands::send_message,
+            commands::regenerate,
+            commands::stop_generation,
+            commands::get_settings,
+            commands::save_settings,
+            commands::server_status,
+            commands::regenerate_server_token,
+        ])
+        .build(tauri::generate_context!());
+
+    let app = match app {
+        Ok(a) => a,
+        Err(e) => {
+            tracing::error!(error = %e, "démarrage de Confluo impossible");
+            std::process::exit(1);
+        }
+    };
+    app.run(|handle, event| {
+        if let RunEvent::Exit = event
+            && let Some(state) = handle.try_state::<Arc<AppState>>()
+        {
+            let state = state.inner().clone();
+            tauri::async_runtime::block_on(async move { state.shutdown().await });
+        }
+    });
+}

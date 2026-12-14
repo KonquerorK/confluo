@@ -11,6 +11,7 @@ import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { useTranslation } from "react-i18next";
+import { isTauri } from "@/lib/api";
 import { normalizeMath } from "@/lib/markdown";
 import { copyText } from "@/lib/utils";
 
@@ -123,7 +124,17 @@ const components: Components = {
   },
   a({ href, children }) {
     return (
-      <a href={href} target="_blank" rel="noopener noreferrer nofollow">
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer nofollow"
+        onClick={(e) => {
+          // Dans Tauri : ouverture dans le navigateur système (http(s) / mailto uniquement).
+          if (!isTauri() || !href || !/^(https?:|mailto:)/i.test(href)) return;
+          e.preventDefault();
+          void import("@tauri-apps/plugin-opener").then((m) => m.openUrl(href));
+        }}
+      >
         {children}
       </a>
     );

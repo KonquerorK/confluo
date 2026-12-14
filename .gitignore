@@ -14,3 +14,4 @@ app/src-tauri/gen/schemas/
 *.pfx
 .DS_Store
 tmp_rovodev_*
+app/src-tauri/gen/
