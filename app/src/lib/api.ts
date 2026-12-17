@@ -94,4 +94,8 @@ export const api = {
   listImportableSessions: () => call("list_importable_sessions", none),
   importSession: (source: Args<"import_session">["source"], id: string) =>
     call("import_session", { source, id }),
+  codeSend: (a: Args<"code_send">) => call("code_send", a),
+  codeApprove: (requestId: string, decision: Args<"code_approve">["decision"]) =>
+    call("code_approve", { requestId, decision }),
+  codeStop: (conversationId: string) => call("code_stop", { conversationId }),
 };

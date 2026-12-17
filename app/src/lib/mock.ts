@@ -96,6 +96,7 @@ function freshState(): State {
       "chat:title": new Set(),
       "pull:progress": new Set(),
       "pull:done": new Set(),
+      "code:approval": new Set(),
     },
     seq: 0,
     delay: 18,
@@ -576,6 +577,49 @@ const impl: Impl = {
       messageCount: 2,
     },
   ],
+  code_send: ({ conversationId, parentId, text, model, workspace }) => {
+    const c = conv(conversationId);
+    assertModel(model);
+    if (!text.trim()) throw { code: "invalid", message: "message vide" };
+    const first = c.messages.length === 0;
+    const tags = c.summary.tags.filter((t) => t !== "code" && !t.startsWith("ws:"));
+    c.summary.tags = [...tags, "code", `ws:${workspace}`];
+    const user: MessageNode = {
+      id: newId("msg"),
+      parentId,
+      role: "user",
+      content: [{ type: "text", text }],
+      model: null,
+      status: "complete",
+      error: null,
+      usage: null,
+      createdAt: now(),
+    };
+    const assistant: MessageNode = {
+      id: newId("msg"),
+      parentId: user.id,
+      role: "assistant",
+      content: [],
+      model,
+      status: "streaming",
+      error: null,
+      usage: null,
+      createdAt: now(),
+    };
+    c.messages.push(user, assistant);
+    c.activeLeafId = assistant.id;
+    c.summary.model = model;
+    touch(c);
+    startStream(c, assistant, text);
+    if (first) {
+      const title = text.replace(/\s+/g, " ").trim().slice(0, 48) || "Nouvelle conversation";
+      c.summary.title = title;
+      setTimeout(() => emit("chat:title", { conversationId, title }), 0);
+    }
+    return structuredClone({ userMessage: user });
+  },
+  code_approve: () => null,
+  code_stop: () => null,
   import_session: ({ source, id }) => {
     const tag = `import:${source}:${id}`;
     for (const c of state.conversations.values()) {

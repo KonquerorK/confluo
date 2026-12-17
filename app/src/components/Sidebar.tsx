@@ -3,6 +3,7 @@ import {
   Download,
   FileJson,
   History,
+  MessageSquare,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -10,6 +11,7 @@ import {
   Plus,
   Search,
   Settings,
+  Terminal,
   Trash2,
 } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
@@ -141,6 +143,8 @@ export function Sidebar() {
   const active = useUi((s) => s.activeConversationId);
   const setActive = useUi((s) => s.setActiveConversation);
   const openSettings = useUi((s) => s.openSettings);
+  const mode = useUi((s) => s.mode);
+  const setMode = useUi((s) => s.setMode);
   const server = useServerStatus();
   const [toDelete, setToDelete] = useState<ConversationSummary | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -200,6 +204,33 @@ export function Sidebar() {
         </Button>
       </div>
       <div className="px-2 pb-2">
+        <div
+          role="tablist"
+          aria-label={t("mode.switchLabel")}
+          className="mb-2 grid grid-cols-2 gap-0.5 rounded-[var(--radius)] border border-border bg-bg p-0.5"
+        >
+          {(
+            [
+              ["chat", <MessageSquare key="c" className="size-3.5" />, t("mode.chat")],
+              ["code", <Terminal key="t" className="size-3.5" />, t("mode.code")],
+            ] as const
+          ).map(([id, icon, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={mode === id}
+              onClick={() => setMode(id)}
+              className={cn(
+                "cf-press flex items-center justify-center gap-1.5 rounded px-2 py-1 text-[0.8rem] transition-colors",
+                mode === id ? "bg-surface-2 text-fg shadow-sm" : "text-muted hover:text-fg",
+              )}
+            >
+              {icon}
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="group/search relative">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint transition-colors duration-200 group-focus-within/search:text-accent" />
           <Input

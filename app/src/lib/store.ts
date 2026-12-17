@@ -28,6 +28,8 @@ export type SettingsTab =
 
 interface UiState {
   activeConversationId: string | null;
+  /** Mode de travail : chat classique ou agent Code (fichiers + commandes). */
+  mode: "chat" | "code";
   /** Modèle sélectionné dans le composer (`source/modèle`). */
   model: string | null;
   settingsOpen: boolean;
@@ -41,6 +43,7 @@ interface UiState {
   thinkingMs: Record<string, number>;
 
   setActiveConversation: (id: string | null) => void;
+  setMode: (mode: "chat" | "code") => void;
   setModel: (model: string | null) => void;
   openSettings: (tab?: SettingsTab) => void;
   closeSettings: () => void;
@@ -62,6 +65,7 @@ function newStream(conversationId: string): StreamState {
 
 export const useUi = create<UiState>()((set) => ({
   activeConversationId: null,
+  mode: "chat",
   model: null,
   settingsOpen: false,
   settingsTab: "general",
@@ -72,6 +76,7 @@ export const useUi = create<UiState>()((set) => ({
   thinkingMs: {},
 
   setActiveConversation: (id) => set({ activeConversationId: id }),
+  setMode: (mode) => set({ mode }),
   setModel: (model) => set({ model }),
   openSettings: (tab) => set((s) => ({ settingsOpen: true, settingsTab: tab ?? s.settingsTab })),
   closeSettings: () => set({ settingsOpen: false }),

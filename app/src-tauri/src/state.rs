@@ -197,6 +197,8 @@ pub struct AppState {
     generations: Mutex<HashMap<String, CancellationToken>>,
     /// Téléchargements de modèles en cours (id de pull → annulation).
     pulls: Mutex<HashMap<String, CancellationToken>>,
+    /// Mode Code : exécutions d'agent et approbations en attente.
+    pub code: Arc<crate::code::CodeRuntime>,
 }
 
 impl AppState {
@@ -214,6 +216,7 @@ impl AppState {
             server: tokio::sync::Mutex::new(ServerSlot::default()),
             generations: Mutex::new(HashMap::new()),
             pulls: Mutex::new(HashMap::new()),
+            code: Arc::new(crate::code::CodeRuntime::new()),
         })
     }
 

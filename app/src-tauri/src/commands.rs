@@ -315,3 +315,134 @@ pub async fn import_session(
     let home_path = home()?;
     crate::sessions::import(&state.store, &home_path, &source, &id).await
 }
+
+// ---------- Mode Code (agent fichiers + commandes) ----------
+
+use crate::code::{ApprovalDecision, ApprovalRequest, ApprovalSink, CodeTurn};
+use serde::Serialize;
+
+/// Relais des demandes d'approbation vers la fenêtre.
+pub struct TauriApprovals(pub AppHandle);
+
+impl ApprovalSink for TauriApprovals {
+    fn approval(&self, e: ApprovalRequest) {
+        let _ = self.0.emit("code:approval", e);
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeSendResult {
+    pub user_message: confluo_store::MessageNode,
+}
+
+const DEFAULT_CONV_TITLE: &str = "Nouvelle conversation";
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn code_send(
+    app: AppHandle,
+    state: S<'_>,
+    conversation_id: String,
+    parent_id: Option<String>,
+    text: String,
+    model: String,
+    workspace: String,
+) -> CmdResult<CodeSendResult> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(CmdError::invalid("message vide"));
+    }
+    if model.trim().is_empty() {
+        return Err(CmdError::invalid("aucun modèle sélectionné"));
+    }
+    let ws = tokio::task::spawn_blocking(move || crate::code::resolve_workspace(&workspace))
+        .await
+        .map_err(|e| CmdError::new("internal", e.to_string()))??;
+    let conv = state.store.get_conversation(&conversation_id).await?;
+    let first = conv.title == DEFAULT_CONV_TITLE && parent_id.is_none();
+    // Tags : `code` + dossier de travail courant (remplace l'ancien `ws:`).
+    let mut tags: Vec<String> = conv
+        .tags
+        .iter()
+        .filter(|t| t.as_str() != "code" && !t.starts_with("ws:"))
+        .cloned()
+        .collect();
+    tags.push("code".to_string());
+    tags.push(format!("ws:{}", ws.display()));
+    state.store.set_tags(&conversation_id, &tags).await?;
+
+    let user = state
+        .store
+        .insert_message(confluo_store::NewMessage {
+            conversation_id: conversation_id.clone(),
+            parent_id: parent_id.clone(),
+            role: confluo_core::Role::User,
+            content: vec![confluo_core::ContentBlock::text(text)],
+            model: None,
+            status: confluo_store::MessageStatus::Complete,
+        })
+        .await?;
+    state
+        .store
+        .set_conversation_model(&conversation_id, Some(&model))
+        .await?;
+    if first {
+        let title = crate::chat::title_from(text);
+        if !title.is_empty() {
+            state
+                .store
+                .rename_conversation(&conversation_id, &title)
+                .await?;
+            let _ = app.emit(
+                "chat:title",
+                TitleEvent {
+                    conversation_id: conversation_id.clone(),
+                    title,
+                },
+            );
+        }
+    }
+
+    let cancel = state.code.register_run(&conversation_id);
+    let turn = CodeTurn {
+        store: state.store.clone(),
+        router: state.router.clone(),
+        events: events(&app),
+        runtime: state.code.clone(),
+        approvals: Arc::new(TauriApprovals(app.clone())),
+        conversation_id: conversation_id.clone(),
+        workspace: ws,
+        model,
+        parent_id: user.id.clone(),
+        cancel,
+    };
+    let st = Arc::clone(&state);
+    let cid = conversation_id.clone();
+    tauri::async_runtime::spawn(async move {
+        turn.run().await;
+        st.code.finish_run(&cid);
+    });
+    Ok(CodeSendResult { user_message: user })
+}
+
+#[tauri::command]
+pub async fn code_approve(
+    state: S<'_>,
+    request_id: String,
+    decision: ApprovalDecision,
+) -> CmdResult<()> {
+    if !state.code.approvals.resolve(&request_id, decision) {
+        return Err(CmdError::new(
+            "not_found",
+            "demande d'approbation expirée ou inconnue",
+        ));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn code_stop(state: S<'_>, conversation_id: String) -> CmdResult<()> {
+    state.code.stop(&conversation_id);
+    Ok(())
+}

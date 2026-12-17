@@ -3,6 +3,7 @@
 
 pub mod catalogs;
 pub mod chat;
+pub mod code;
 pub mod commands;
 pub mod error;
 pub mod hub;
@@ -127,6 +128,9 @@ pub fn run() {
             commands::cancel_pull,
             commands::list_importable_sessions,
             commands::import_session,
+            commands::code_send,
+            commands::code_approve,
+            commands::code_stop,
         ])
         .build(tauri::generate_context!());
 

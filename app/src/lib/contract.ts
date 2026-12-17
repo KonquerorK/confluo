@@ -182,6 +182,15 @@ export interface IntegrationInfo {
 
 export type SessionSource = "free-pi" | "pi" | "rovodev";
 
+export type CodeApprovalDecision = "allow" | "always" | "deny";
+
+export interface CodeApprovalRequest {
+  requestId: string;
+  conversationId: string;
+  tool: string;
+  summary: string;
+}
+
 export interface ImportableSession {
   source: SessionSource;
   id: string;
@@ -285,6 +294,20 @@ export interface Commands {
   list_importable_sessions: [Record<string, never>, ImportableSession[]];
   /** Recopie une session en conversation Confluo (idempotent). */
   import_session: [{ source: SessionSource; id: string }, ConversationSummary];
+  /** Mode Code : envoie une tâche à l'agent dans un dossier de travail. */
+  code_send: [
+    {
+      conversationId: string;
+      parentId: string | null;
+      text: string;
+      model: string;
+      workspace: string;
+    },
+    { userMessage: MessageNode },
+  ];
+  /** Répond à une demande d'approbation d'outil (`code:approval`). */
+  code_approve: [{ requestId: string; decision: CodeApprovalDecision }, null];
+  code_stop: [{ conversationId: string }, null];
 }
 
 // ---------- Événements ----------
@@ -315,4 +338,5 @@ export interface Events {
   "chat:title": ChatTitleEvent;
   "pull:progress": PullProgress;
   "pull:done": PullDone;
+  "code:approval": CodeApprovalRequest;
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { CommandPalette } from "./components/CommandPalette";
 import { ChatView } from "./components/ChatView";
+import { CodeView } from "./components/CodeView";
 import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { applyAppearance, watchSystemTheme } from "./lib/appearance";
@@ -13,6 +14,7 @@ export function App() {
   const { i18n } = useTranslation();
   const { data: settings } = useSettings();
   const sidebarOpen = useUi((s) => s.sidebarOpen);
+  const mode = useUi((s) => s.mode);
   useChatEvents();
 
   // Apparence et langue appliquées en direct.
@@ -62,7 +64,7 @@ export function App() {
   return (
     <div className="flex h-full">
       {sidebarOpen ? <Sidebar /> : null}
-      <ChatView />
+      {mode === "code" ? <CodeView /> : <ChatView />}
       <SettingsDialog />
       <CommandPalette />
     </div>
