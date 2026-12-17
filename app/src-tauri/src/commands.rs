@@ -295,3 +295,23 @@ pub async fn configure_integration(state: S<'_>, id: String) -> CmdResult<Integr
         .collect();
     integrations::configure(&home()?, &id, &base_url, &api_key, &models)
 }
+
+// ---------- Sessions d'autres clients (free-pi, pi, Rovo Dev) ----------
+
+#[tauri::command]
+pub async fn list_importable_sessions() -> CmdResult<Vec<crate::sessions::SessionInfo>> {
+    let home_path = home()?;
+    tokio::task::spawn_blocking(move || crate::sessions::scan(&home_path))
+        .await
+        .map_err(|e| CmdError::new("internal", format!("scan des sessions : {e}")))
+}
+
+#[tauri::command]
+pub async fn import_session(
+    state: S<'_>,
+    source: String,
+    id: String,
+) -> CmdResult<ConversationSummary> {
+    let home_path = home()?;
+    crate::sessions::import(&state.store, &home_path, &source, &id).await
+}

@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   Download,
   FileJson,
+  History,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -19,6 +20,7 @@ import { useDebounced } from "@/lib/hooks";
 import { keys, useConversations, useServerStatus } from "@/lib/queries";
 import { useUi } from "@/lib/store";
 import { cn, downloadText, safeFilename } from "@/lib/utils";
+import { ImportSessionsDialog } from "./ImportSessions";
 import { Logo } from "./Logo";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -141,6 +143,7 @@ export function Sidebar() {
   const openSettings = useUi((s) => s.openSettings);
   const server = useServerStatus();
   const [toDelete, setToDelete] = useState<ConversationSummary | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const pinned = data.filter((c) => c.pinned);
@@ -183,6 +186,15 @@ export function Sidebar() {
         <Logo />
         <span className="text-[0.95rem] font-semibold tracking-tight">Confluo</span>
         <div className="flex-1" />
+        <Button
+          size="icon"
+          variant="ghost"
+          onClick={() => setImportOpen(true)}
+          title={t("sessions.title")}
+          aria-label={t("sessions.title")}
+        >
+          <History />
+        </Button>
         <Button size="icon" variant="ghost" onClick={() => setActive(null)} title={t("sidebar.new")} aria-label={t("sidebar.new")}>
           <Plus />
         </Button>
@@ -224,6 +236,8 @@ export function Sidebar() {
           <Settings />
         </Button>
       </div>
+
+      <ImportSessionsDialog open={importOpen} onClose={() => setImportOpen(false)} />
 
       <Dialog open={toDelete !== null} onOpenChange={(o) => !o && setToDelete(null)}>
         <DialogContent title={t("sidebar.deleteTitle")} description={toDelete?.title}>

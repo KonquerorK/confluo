@@ -251,6 +251,22 @@ export const en: Dict = {
     unsupported: "Not supported",
     rovoText: "Rovo Dev only uses Atlassian-provided models and accepts no custom endpoint: it cannot go through Confluo. Idea: expose Confluo as an MCP server.",
   },
+  sessions: {
+    title: "Import sessions",
+    intro: "free-pi, pi and Rovo Dev sessions found on this machine. Importing creates a Confluo conversation; importing again reopens the same one.",
+    filter: "Filter by title or folder…",
+    scanning: "Looking for sessions…",
+    none: "No free-pi, pi or Rovo Dev session found.",
+    noResults: "No session matches the filter.",
+    import: "Import",
+    messages_one: "{{count}} message",
+    messages_other: "{{count}} messages",
+    sources: {
+      "free-pi": "free-pi",
+      pi: "pi",
+      rovodev: "Rovo Dev",
+    },
+  },
   hf: {
     intro: "Search a GGUF repository on Hugging Face (or paste user/repo) then download the right quantization. Downloads go through your local Ollama source, which reuses its blobs without duplicating them.",
     needsOllama: "No active Ollama source: add one under “Providers” to download Hugging Face models.",

@@ -91,4 +91,7 @@ export const api = {
   pullModel: (name: string, providerId?: string | null) =>
     call("pull_model", { name, providerId: providerId ?? null }),
   cancelPull: (pullId: string) => call("cancel_pull", { pullId }),
+  listImportableSessions: () => call("list_importable_sessions", none),
+  importSession: (source: Args<"import_session">["source"], id: string) =>
+    call("import_session", { source, id }),
 };

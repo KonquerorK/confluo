@@ -180,6 +180,17 @@ export interface IntegrationInfo {
   configured: boolean;
 }
 
+export type SessionSource = "free-pi" | "pi" | "rovodev";
+
+export interface ImportableSession {
+  source: SessionSource;
+  id: string;
+  title: string;
+  cwd?: string | null;
+  updatedAt?: string | null;
+  messageCount: number;
+}
+
 export interface HfRepo {
   id: string;
   downloads: number;
@@ -270,6 +281,10 @@ export interface Commands {
   /** Tire un modèle Hugging Face via la source Ollama ; renvoie l'id du pull. */
   pull_model: [{ name: string; providerId?: string | null }, string];
   cancel_pull: [{ pullId: string }, null];
+  /** Sessions free-pi / pi / Rovo Dev trouvées sur la machine. */
+  list_importable_sessions: [Record<string, never>, ImportableSession[]];
+  /** Recopie une session en conversation Confluo (idempotent). */
+  import_session: [{ source: SessionSource; id: string }, ConversationSummary];
 }
 
 // ---------- Événements ----------

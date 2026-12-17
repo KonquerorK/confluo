@@ -558,6 +558,68 @@ const impl: Impl = {
     }
     return null;
   },
+  list_importable_sessions: () => [
+    {
+      source: "free-pi",
+      id: "2026-12-14T09-36-54-136Z_01a273e9",
+      title: "Lis README",
+      cwd: "C:\\work",
+      updatedAt: "2026-12-14T09:37:06.000Z",
+      messageCount: 3,
+    },
+    {
+      source: "rovodev",
+      id: "1de6de0f-8ccb-4d01-992b-58085409b606",
+      title: "Greeting Response",
+      cwd: "C:\\Users\\demo",
+      updatedAt: "2026-12-15T12:53:21.000Z",
+      messageCount: 2,
+    },
+  ],
+  import_session: ({ source, id }) => {
+    const tag = `import:${source}:${id}`;
+    for (const c of state.conversations.values()) {
+      if (c.summary.tags.includes(tag)) return structuredClone(c.summary);
+    }
+    const t = now();
+    const summary: ConversationSummary = {
+      id: newId("conv"),
+      title: id.slice(0, 40),
+      model: null,
+      pinned: false,
+      tags: [tag],
+      createdAt: t,
+      updatedAt: t,
+    };
+    const user: MessageNode = {
+      id: newId("msg"),
+      parentId: null,
+      role: "user",
+      content: [{ type: "text", text: `Session importée (${source})` }],
+      model: null,
+      status: "complete",
+      error: null,
+      usage: null,
+      createdAt: t,
+    };
+    const assistant: MessageNode = {
+      id: newId("msg"),
+      parentId: user.id,
+      role: "assistant",
+      content: [{ type: "text", text: "Contenu de la session importée." }],
+      model: null,
+      status: "complete",
+      error: null,
+      usage: null,
+      createdAt: t,
+    };
+    state.conversations.set(summary.id, {
+      summary,
+      messages: [user, assistant],
+      activeLeafId: assistant.id,
+    });
+    return structuredClone(summary);
+  },
 };
 
 export async function mockCall<K extends keyof Commands>(

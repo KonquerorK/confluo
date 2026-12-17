@@ -31,8 +31,9 @@ describe("HfModels", () => {
     const repo = await screen.findByText("bartowski/Llama-3.2-3B-Instruct-GGUF");
     await user.click(repo);
     expect(await screen.findByText("Q4_K_M")).toBeInTheDocument();
-    const buttons = screen.getAllByRole("button", { name: /Télécharger/ });
-    await user.click(buttons[0]);
+    const [first] = screen.getAllByRole("button", { name: /Télécharger/ });
+    if (!first) throw new Error("bouton de téléchargement absent");
+    await user.click(first);
     await waitFor(() => expect(screen.getByText(/Terminé/)).toBeInTheDocument(), { timeout: 10_000 });
   });
 });

@@ -7,6 +7,7 @@ pub mod commands;
 pub mod error;
 pub mod hub;
 pub mod integrations;
+pub mod sessions;
 pub mod state;
 
 use std::sync::Arc;
@@ -124,6 +125,8 @@ pub fn run() {
             commands::hf_files,
             commands::pull_model,
             commands::cancel_pull,
+            commands::list_importable_sessions,
+            commands::import_session,
         ])
         .build(tauri::generate_context!());
 
