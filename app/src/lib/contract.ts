@@ -215,6 +215,26 @@ export interface IntegrationInfo {
   configured: boolean;
 }
 
+export interface IntegrationCheck {
+  key: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface IntegrationTestResult {
+  id: string;
+  ok: boolean;
+  checks: IntegrationCheck[];
+}
+
+/** Résultat de test d'un endpoint compatible OpenAI. */
+export interface EndpointTest {
+  ok: boolean;
+  models: number | null;
+  status: number | null;
+  error: string | null;
+}
+
 export type SessionSource = "free-pi" | "pi" | "rovodev";
 
 export type McpKind = "stdio" | "http";
@@ -421,6 +441,10 @@ export interface Commands {
   list_integrations: [Record<string, never>, IntegrationInfo[]];
   /** Écrit le fournisseur `confluo` dans la config du client (sauvegarde .bak). */
   configure_integration: [{ id: string }, IntegrationInfo];
+  /** Teste une intégration (client CLI auto-configuré ou Rovo Dev). */
+  test_integration: [{ id: string }, IntegrationTestResult];
+  /** Teste un endpoint compatible OpenAI (`GET {base}/models`). */
+  test_openai_endpoint: [{ baseUrl: string; apiKey?: string | null }, EndpointTest];
   /** Diagnostic Rovo Dev (acli, quota, MCP). */
   rovodev_status: [Record<string, never>, RovoStatus];
   /** Ajoute Confluo comme serveur MCP dans ~/.rovodev/mcp.json. */

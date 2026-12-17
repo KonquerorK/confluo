@@ -168,6 +168,8 @@ pub fn run() {
             commands::tts_list_voices,
             commands::tts_speak,
             commands::tts_stop,
+            commands::test_integration,
+            commands::test_openai_endpoint,
             commands::hub_search,
             commands::hub_files,
             commands::ollama_installed,

@@ -85,6 +85,9 @@ export const api = {
   regenerateServerToken: () => call("regenerate_server_token", none),
   listIntegrations: () => call("list_integrations", none),
   configureIntegration: (id: string) => call("configure_integration", { id }),
+  testIntegration: (id: string) => call("test_integration", { id }),
+  testOpenAiEndpoint: (baseUrl: string, apiKey?: string | null) =>
+    call("test_openai_endpoint", { baseUrl, apiKey: apiKey ?? null }),
   rovodevStatus: () => call("rovodev_status", none),
   configureRovodevMcp: (command?: string) => call("configure_rovodev_mcp", { command: command ?? null }),
   importCatalog: (id: string) => call("import_catalog", { id }),

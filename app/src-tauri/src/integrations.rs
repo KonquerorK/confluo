@@ -95,6 +95,78 @@ pub fn list(home: &Path) -> Vec<IntegrationInfo> {
         .collect()
 }
 
+/// Résultat d'un contrôle de santé d'une intégration (affiché par carte).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct IntegrationCheck {
+    /// Clé i18n du contrôle : `config`, `provider`, `models`, `acli`, `mcp`, `quota`.
+    pub key: String,
+    pub ok: bool,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct IntegrationTestResult {
+    pub id: String,
+    pub ok: bool,
+    pub checks: Vec<IntegrationCheck>,
+}
+
+/// Teste l'intégration d'un client CLI : config lisible, provider `confluo`
+/// présent avec son URL de base, et au moins un modèle déclaré.
+pub fn test(home: &Path, id: &str) -> CmdResult<IntegrationTestResult> {
+    let dir = agent_dir(home, id)?;
+    let path = dir.join("models.json");
+    let mut checks = Vec::new();
+    let read = read_json(&path);
+    let (root, config_detail) = match &read {
+        Ok(map) => (Some(map), path.display().to_string()),
+        Err(e) => (None, e.message.clone()),
+    };
+    checks.push(IntegrationCheck {
+        key: "config".into(),
+        ok: read.is_ok() && path.is_file(),
+        detail: if path.is_file() {
+            config_detail
+        } else {
+            format!("{} (absent)", path.display())
+        },
+    });
+    let provider = root
+        .and_then(|m| m.get("providers"))
+        .and_then(|p| p.get(PROVIDER_ID));
+    let base_url = provider
+        .and_then(|p| p.get("baseUrl"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    checks.push(IntegrationCheck {
+        key: "provider".into(),
+        ok: provider.is_some(),
+        detail: if provider.is_some() {
+            base_url.to_string()
+        } else {
+            String::new()
+        },
+    });
+    let model_count = provider
+        .and_then(|p| p.get("models"))
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .unwrap_or(0);
+    checks.push(IntegrationCheck {
+        key: "models".into(),
+        ok: model_count > 0,
+        detail: model_count.to_string(),
+    });
+    let ok = checks.iter().all(|c| c.ok);
+    Ok(IntegrationTestResult {
+        id: id.to_string(),
+        ok,
+        checks,
+    })
+}
+
 /// Bloc provider au format pi (`openai-completions`).
 pub fn provider_block(base_url: &str, api_key: &str, models: &[ClientModel]) -> Value {
     let models: Vec<Value> = models
@@ -250,6 +322,32 @@ mod tests {
                 .code,
             "invalid_request"
         );
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn test_reports_missing_then_configured_checks() {
+        let home = tmp_home();
+        let dir = home.join(".free-pi").join("agent");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let before = test(&home, "free-pi").expect("test");
+        assert!(!before.ok);
+        assert_eq!(before.checks.len(), 3);
+        assert!(!before.checks[0].ok);
+
+        configure(
+            &home,
+            "free-pi",
+            "http://127.0.0.1:11500/v1",
+            "confluo-local",
+            &[model()],
+        )
+        .expect("cfg");
+        let after = test(&home, "free-pi").expect("test");
+        assert!(after.ok);
+        assert!(after.checks.iter().all(|c| c.ok));
+        assert_eq!(after.checks[1].detail, "http://127.0.0.1:11500/v1");
+        assert_eq!(after.checks[2].detail, "1");
         let _ = std::fs::remove_dir_all(home);
     }
 }

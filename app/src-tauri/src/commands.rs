@@ -13,7 +13,9 @@ use confluo_store::SERVER_TOKEN_ACCOUNT;
 use crate::chat::{ChatEvents, ChunkEvent, DoneEvent, TitleEvent};
 use crate::error::{CmdError, CmdResult};
 use crate::hub::{self, GgufFile, HfRepo, PullDone};
-use crate::integrations::{self, ClientModel, IntegrationInfo};
+use crate::integrations::{
+    self, ClientModel, IntegrationCheck, IntegrationInfo, IntegrationTestResult,
+};
 use crate::state::{
     AppState, ModelEntry, ProviderEntry, ProviderTestResult, RegenerateResult, SendResult,
     ServerStatus,
@@ -249,6 +251,100 @@ pub async fn regenerate_server_token(state: S<'_>) -> CmdResult<String> {
 
 fn home() -> CmdResult<std::path::PathBuf> {
     integrations::home_dir().ok_or_else(|| CmdError::new("io", "dossier utilisateur introuvable"))
+}
+
+/// Teste une intégration : clients CLI auto-configurés (config, provider,
+/// modèles) ou Rovo Dev (acli, MCP, quota).
+#[tauri::command]
+pub async fn test_integration(id: String) -> CmdResult<IntegrationTestResult> {
+    if id == "rovodev" {
+        let st = crate::rovodev::rovodev_status(&home()?);
+        let checks = vec![
+            IntegrationCheck {
+                key: "acli".into(),
+                ok: st.acli_found,
+                detail: st.acli_path.unwrap_or_default(),
+            },
+            IntegrationCheck {
+                key: "mcp".into(),
+                ok: st.mcp_configured,
+                detail: st.mcp_path,
+            },
+            IntegrationCheck {
+                key: "quota".into(),
+                ok: st.quota_issue.is_none(),
+                detail: st.quota_issue.unwrap_or_default(),
+            },
+        ];
+        let ok = checks.iter().all(|c| c.ok);
+        return Ok(IntegrationTestResult { id, ok, checks });
+    }
+    integrations::test(&home()?, &id)
+}
+
+/// Résultat d'un test d'endpoint compatible OpenAI (`GET {base}/models`).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EndpointTest {
+    pub ok: bool,
+    pub models: Option<usize>,
+    pub status: Option<u16>,
+    pub error: Option<String>,
+}
+
+/// Teste un endpoint compatible OpenAI en listant ses modèles.
+#[tauri::command]
+pub async fn test_openai_endpoint(
+    base_url: String,
+    api_key: Option<String>,
+) -> CmdResult<EndpointTest> {
+    let base = base_url.trim().trim_end_matches('/');
+    if base.is_empty() || !(base.starts_with("http://") || base.starts_with("https://")) {
+        return Err(CmdError::invalid("URL de base invalide"));
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(6))
+        .user_agent(confluo_providers::http::user_agent())
+        .build()
+        .map_err(|e| CmdError::new("network", e.to_string()))?;
+    let mut req = client.get(format!("{base}/models"));
+    if let Some(key) = api_key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+        req = req.bearer_auth(key);
+    }
+    let resp = match req.send().await {
+        Ok(r) => r,
+        Err(e) => {
+            return Ok(EndpointTest {
+                ok: false,
+                models: None,
+                status: None,
+                error: Some(e.to_string()),
+            });
+        }
+    };
+    let status = resp.status();
+    if !status.is_success() {
+        return Ok(EndpointTest {
+            ok: false,
+            models: None,
+            status: Some(status.as_u16()),
+            error: Some(format!("HTTP {}", status.as_u16())),
+        });
+    }
+    match resp.json::<serde_json::Value>().await {
+        Ok(v) => Ok(EndpointTest {
+            ok: true,
+            models: v.get("data").and_then(|d| d.as_array()).map(Vec::len),
+            status: Some(status.as_u16()),
+            error: None,
+        }),
+        Err(e) => Ok(EndpointTest {
+            ok: false,
+            models: None,
+            status: Some(status.as_u16()),
+            error: Some(e.to_string()),
+        }),
+    }
 }
 
 /// Catalogue complet d'un client connu (ex. `free-pi`), à fusionner dans les

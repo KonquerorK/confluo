@@ -796,6 +796,34 @@ const impl: Impl = {
     state.hubDownloads.delete(id);
     return null;
   },
+  test_integration: ({ id }) => {
+    if (id === "rovodev") {
+      const r = state.rovo;
+      const checks = [
+        { key: "acli", ok: r.acliFound, detail: r.acliPath ?? "" },
+        { key: "mcp", ok: r.mcpConfigured, detail: r.mcpPath },
+        { key: "quota", ok: r.quotaIssue === null, detail: r.quotaIssue ?? "" },
+      ];
+      return { id, ok: checks.every((c) => c.ok), checks };
+    }
+    const info = state.integrations.get(id as IntegrationId);
+    if (!info) throw notFound("Intégration");
+    const checks = [
+      { key: "config", ok: info.detected, detail: info.configPath },
+      { key: "provider", ok: info.configured, detail: info.configured ? "http://127.0.0.1:11500/v1" : "" },
+      { key: "models", ok: info.configured, detail: info.configured ? "3" : "0" },
+    ];
+    return { id, ok: checks.every((c) => c.ok), checks };
+  },
+  test_openai_endpoint: ({ baseUrl, apiKey }) => {
+    if (!/^https?:\/\//.test(baseUrl.trim())) {
+      return { ok: false, models: null, status: null, error: "URL de base invalide" };
+    }
+    if (apiKey === "bad") {
+      return { ok: false, models: null, status: 401, error: "HTTP 401" };
+    }
+    return { ok: true, models: 3, status: 200, error: null };
+  },
   list_importable_sessions: () => [
     {
       source: "free-pi",
