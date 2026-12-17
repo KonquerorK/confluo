@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Blocks, Check, Copy, KeyRound, Monitor, Moon, Palette, Plug, Server, Shield, SlidersHorizontal, Sun } from "lucide-react";
+import { Blocks, Check, Copy, HardDrive, KeyRound, Monitor, Moon, Palette, Plug, Server, Shield, SlidersHorizontal, Sun } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, toAppError } from "@/lib/api";
@@ -21,6 +21,7 @@ import { cn, copyText } from "@/lib/utils";
 import { Button } from "../ui/button";
 import { Field, Input, Select } from "../ui/input";
 import { Dialog, DialogContent, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/overlay";
+import { HfModels } from "./HfModels";
 import { IntegrationsTab } from "./IntegrationsTab";
 import { ProvidersTab } from "./ProvidersTab";
 
@@ -398,6 +399,7 @@ function PrivacyTab({ s, update }: { s: AppSettings; update: Update }) {
 const TABS: { id: SettingsTab; icon: ReactNode }[] = [
   { id: "general", icon: <SlidersHorizontal /> },
   { id: "providers", icon: <Plug /> },
+  { id: "models", icon: <HardDrive /> },
   { id: "appearance", icon: <Palette /> },
   { id: "server", icon: <Server /> },
   { id: "integrations", icon: <Blocks /> },
@@ -449,6 +451,9 @@ export function SettingsDialog() {
                 </TabsContent>
                 <TabsContent value="providers">
                   <ProvidersTab />
+                </TabsContent>
+                <TabsContent value="models">
+                  <HfModels />
                 </TabsContent>
                 <TabsContent value="appearance">
                   <AppearanceTab s={settings} update={update} />

@@ -86,4 +86,9 @@ export const api = {
   listIntegrations: () => call("list_integrations", none),
   configureIntegration: (id: string) => call("configure_integration", { id }),
   importCatalog: (id: string) => call("import_catalog", { id }),
+  hfSearch: (query: string) => call("hf_search", { query }),
+  hfFiles: (repo: string) => call("hf_files", { repo }),
+  pullModel: (name: string, providerId?: string | null) =>
+    call("pull_model", { name, providerId: providerId ?? null }),
+  cancelPull: (pullId: string) => call("cancel_pull", { pullId }),
 };

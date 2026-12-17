@@ -180,6 +180,34 @@ export interface IntegrationInfo {
   configured: boolean;
 }
 
+export interface HfRepo {
+  id: string;
+  downloads: number;
+  likes: number;
+  updated?: string | null;
+}
+
+export interface GgufFile {
+  path: string;
+  size: number;
+  quant?: string | null;
+  /** Nom à tirer avec Ollama (`hf.co/<repo>:<quant>`). */
+  ollamaName: string;
+}
+
+export interface PullProgress {
+  pullId: string;
+  status: string;
+  total?: number | null;
+  completed?: number | null;
+}
+
+export interface PullDone {
+  pullId: string;
+  name: string;
+  error?: ApiError | null;
+}
+
 export interface ServerStatus {
   running: boolean;
   url: string | null;
@@ -235,6 +263,13 @@ export interface Commands {
   configure_integration: [{ id: string }, IntegrationInfo];
   /** Catalogue complet d'un client connu (`free-pi`), absent de `/models`. */
   import_catalog: [{ id: string }, ManualModel[]];
+  /** Recherche de dépôts GGUF sur Hugging Face (ou saisie directe `user/repo`). */
+  hf_search: [{ query: string }, HfRepo[]];
+  /** Fichiers `.gguf` d'un dépôt (regroupés par quantification). */
+  hf_files: [{ repo: string }, GgufFile[]];
+  /** Tire un modèle Hugging Face via la source Ollama ; renvoie l'id du pull. */
+  pull_model: [{ name: string; providerId?: string | null }, string];
+  cancel_pull: [{ pullId: string }, null];
 }
 
 // ---------- Événements ----------
@@ -263,4 +298,6 @@ export interface Events {
   "chat:chunk": ChatChunkEvent;
   "chat:done": ChatDoneEvent;
   "chat:title": ChatTitleEvent;
+  "pull:progress": PullProgress;
+  "pull:done": PullDone;
 }

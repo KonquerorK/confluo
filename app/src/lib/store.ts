@@ -17,7 +17,14 @@ export interface StreamState {
   done: { status: Exclude<MessageStatus, "streaming">; error: ApiError | null } | null;
 }
 
-export type SettingsTab = "general" | "providers" | "appearance" | "server" | "integrations" | "privacy";
+export type SettingsTab =
+  | "general"
+  | "providers"
+  | "models"
+  | "appearance"
+  | "server"
+  | "integrations"
+  | "privacy";
 
 interface UiState {
   activeConversationId: string | null;

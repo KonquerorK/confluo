@@ -54,6 +54,8 @@ interface State {
   /** Délai entre deux chunks simulés (ms). 0 dans les tests. */
   delay: number;
   integrations: Map<IntegrationId, IntegrationInfo>;
+  /** Téléchargements HF simulés : id → nom du modèle. */
+  pulls: Map<string, string>;
 }
 
 function freshState(): State {
@@ -88,9 +90,16 @@ function freshState(): State {
     settings: structuredClone(DEFAULT_SETTINGS),
     hasToken: false,
     timers: new Map(),
-    listeners: { "chat:chunk": new Set(), "chat:done": new Set(), "chat:title": new Set() },
+    listeners: {
+      "chat:chunk": new Set(),
+      "chat:done": new Set(),
+      "chat:title": new Set(),
+      "pull:progress": new Set(),
+      "pull:done": new Set(),
+    },
     seq: 0,
     delay: 18,
+    pulls: new Map(),
     integrations: new Map<IntegrationId, IntegrationInfo>([
       ["free-pi", { id: "free-pi", configPath: "~/.free-pi/agent/models.json", detected: true, configured: false }],
       ["pi", { id: "pi", configPath: "~/.pi/agent/models.json", detected: false, configured: false }],
@@ -501,6 +510,53 @@ const impl: Impl = {
       { id: "deepseek-v4.1-flash", displayName: "DeepSeek V4.1 Flash · free" },
       { id: "glm-5.3-flash", displayName: "GLM 5.3 Flash · free" },
     ];
+  },
+  hf_search: ({ query }) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const repos = [
+      { id: "bartowski/Llama-3.2-3B-Instruct-GGUF", downloads: 120000, likes: 840, updated: null },
+      { id: "unsloth/Qwen3-8B-GGUF", downloads: 98000, likes: 610, updated: null },
+      { id: "bartowski/gemma-3-4b-it-GGUF", downloads: 55000, likes: 300, updated: null },
+    ];
+    if (q.includes("/")) return [{ id: query.trim(), downloads: 0, likes: 0, updated: null }];
+    return repos.filter((r) => r.id.toLowerCase().includes(q));
+  },
+  hf_files: () => [
+    { path: "m-Q4_K_M.gguf", size: 2_500_000_000, quant: "Q4_K_M", ollamaName: "hf.co/bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M" },
+    { path: "m-Q8_0.gguf", size: 4_100_000_000, quant: "Q8_0", ollamaName: "hf.co/bartowski/Llama-3.2-3B-Instruct-GGUF:Q8_0" },
+  ],
+  pull_model: ({ name }) => {
+    const id = newId("pull");
+    state.pulls.set(id, name);
+    const steps = [0, 0.25, 0.55, 0.8, 1];
+    void (async () => {
+      for (const f of steps) {
+        await new Promise((r) => setTimeout(r, Math.max(4, state.delay * 4)));
+        if (!state.pulls.has(id)) return;
+        emit("pull:progress", {
+          pullId: id,
+          status: f < 1 ? "pulling manifest" : "success",
+          total: 1_000_000,
+          completed: Math.round(f * 1_000_000),
+        });
+      }
+      if (!state.pulls.delete(id)) return;
+      emit("pull:done", { pullId: id, name, error: null });
+    })();
+    return id;
+  },
+  cancel_pull: ({ pullId }) => {
+    const name = state.pulls.get(pullId);
+    if (name !== undefined) {
+      state.pulls.delete(pullId);
+      emit("pull:done", {
+        pullId,
+        name,
+        error: { code: "cancelled", message: "Téléchargement annulé" },
+      });
+    }
+    return null;
   },
 };
 
