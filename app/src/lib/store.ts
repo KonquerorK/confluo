@@ -30,10 +30,16 @@ export type SettingsTab =
 
 interface UiState {
   activeConversationId: string | null;
+  /** Conversation active mémorisée par mode (séparation stricte Chat / Code). */
+  chatConversationId: string | null;
+  codeConversationId: string | null;
   /** Mode de travail : chat classique ou agent Code (fichiers + commandes). */
   mode: "chat" | "code";
   /** Modèle sélectionné dans le composer (`source/modèle`). */
   model: string | null;
+  /** Modèle mémorisé par mode. */
+  chatModel: string | null;
+  codeModel: string | null;
   settingsOpen: boolean;
   settingsTab: SettingsTab;
   paletteOpen: boolean;
@@ -67,8 +73,12 @@ function newStream(conversationId: string): StreamState {
 
 export const useUi = create<UiState>()((set) => ({
   activeConversationId: null,
+  chatConversationId: null,
+  codeConversationId: null,
   mode: "chat",
   model: null,
+  chatModel: null,
+  codeModel: null,
   settingsOpen: false,
   settingsTab: "general",
   paletteOpen: false,
@@ -77,9 +87,34 @@ export const useUi = create<UiState>()((set) => ({
   streams: {},
   thinkingMs: {},
 
-  setActiveConversation: (id) => set({ activeConversationId: id }),
-  setMode: (mode) => set({ mode }),
-  setModel: (model) => set({ model }),
+  setActiveConversation: (id) =>
+    set((s) => ({
+      activeConversationId: id,
+      ...(s.mode === "chat" ? { chatConversationId: id } : { codeConversationId: id }),
+    })),
+  setMode: (mode) =>
+    set((s) => {
+      if (s.mode === mode) return s;
+      // Mémorise conversation et modèle du mode quitté, restaure ceux du mode cible.
+      const saved = {
+        chatConversationId: s.mode === "chat" ? s.activeConversationId : s.chatConversationId,
+        codeConversationId: s.mode === "code" ? s.activeConversationId : s.codeConversationId,
+        chatModel: s.mode === "chat" ? s.model : s.chatModel,
+        codeModel: s.mode === "code" ? s.model : s.codeModel,
+      };
+      return {
+        ...saved,
+        mode,
+        activeConversationId:
+          mode === "chat" ? saved.chatConversationId : saved.codeConversationId,
+        model: mode === "chat" ? saved.chatModel : saved.codeModel,
+      };
+    }),
+  setModel: (model) =>
+    set((s) => ({
+      model,
+      ...(s.mode === "chat" ? { chatModel: model } : { codeModel: model }),
+    })),
   openSettings: (tab) => set((s) => ({ settingsOpen: true, settingsTab: tab ?? s.settingsTab })),
   closeSettings: () => set({ settingsOpen: false }),
   setSettingsTab: (tab) => set({ settingsTab: tab }),

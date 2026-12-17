@@ -8,7 +8,9 @@ pub mod commands;
 pub mod error;
 pub mod hub;
 pub mod integrations;
+pub mod local;
 pub mod mcp;
+pub mod rovodev;
 pub mod sessions;
 pub mod state;
 pub mod voice;
@@ -90,6 +92,16 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 mcp_state.mcp.connect_enabled().await;
             });
+            // Progression des téléchargements du moteur local (llama.cpp, Whisper).
+            let progress_app = app.handle().clone();
+            state.local.set_notifier(Arc::new(move |p| {
+                use tauri::Emitter;
+                let _ = progress_app.emit("engine:progress", p);
+            }));
+            let local_state = state.clone();
+            tauri::async_runtime::spawn(async move {
+                local_state.init_local().await;
+            });
             tauri::async_runtime::spawn(async move { state.restart_server().await });
             create_tray(app.handle())?;
             Ok(())
@@ -127,6 +139,13 @@ pub fn run() {
             commands::regenerate_server_token,
             commands::list_integrations,
             commands::configure_integration,
+            commands::rovodev_status,
+            commands::configure_rovodev_mcp,
+            commands::local_list_models,
+            commands::local_import_model,
+            commands::local_scan_models,
+            commands::local_remove_model,
+            commands::local_load_model,
             commands::import_catalog,
             commands::hf_search,
             commands::hf_files,

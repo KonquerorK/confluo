@@ -359,6 +359,8 @@ pub async fn code_send(
     let ws = tokio::task::spawn_blocking(move || crate::code::resolve_workspace(&workspace))
         .await
         .map_err(|e| CmdError::new("internal", e.to_string()))??;
+    // Modèle local GGUF : démarre llama-server avant la boucle d'agent.
+    state.ensure_local_model(&model).await?;
     let conv = state.store.get_conversation(&conversation_id).await?;
     let first = conv.title == DEFAULT_CONV_TITLE && parent_id.is_none();
     // Tags : `code` + dossier de travail courant (remplace l'ancien `ws:`).
@@ -501,4 +503,80 @@ pub async fn transcribe_audio(
         &bytes,
     )
     .await
+}
+
+// ---------- Rovo Dev : diagnostic et MCP ----------
+
+#[tauri::command]
+pub async fn rovodev_status() -> CmdResult<crate::rovodev::RovoStatus> {
+    Ok(crate::rovodev::rovodev_status(&home()?))
+}
+
+#[tauri::command]
+pub async fn configure_rovodev_mcp(
+    command: Option<String>,
+) -> CmdResult<crate::rovodev::RovoStatus> {
+    let cmd = command
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .unwrap_or("confluo");
+    crate::rovodev::configure_rovodev_mcp(&home()?, cmd)
+}
+
+// ---------- Modèles locaux (GGUF / llama.cpp) ----------
+
+use crate::local::LocalModelView;
+
+#[tauri::command]
+pub async fn local_list_models(state: S<'_>) -> CmdResult<Vec<LocalModelView>> {
+    Ok(state.local.views().await)
+}
+
+#[tauri::command]
+pub async fn local_import_model(state: S<'_>, path: String) -> CmdResult<Vec<LocalModelView>> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err(CmdError::invalid(
+            "indiquez le chemin d'un fichier .gguf ou d'un dossier",
+        ));
+    }
+    let engine = state.local.clone();
+    let p = std::path::PathBuf::from(trimmed);
+    tokio::task::spawn_blocking(move || engine.import_path(&p))
+        .await
+        .map_err(|e| CmdError::new("local_engine", e.to_string()))?
+        .map_err(|e| CmdError::new("local_model", e))?;
+    state.sync_local_provider().await?;
+    Ok(state.local.views().await)
+}
+
+#[tauri::command]
+pub async fn local_scan_models(state: S<'_>) -> CmdResult<Vec<LocalModelView>> {
+    let engine = state.local.clone();
+    let dirs = crate::local::LocalEngine::default_scan_dirs(engine.data_dir());
+    let _ = tokio::task::spawn_blocking(move || engine.scan_dirs(&dirs))
+        .await
+        .map_err(|e| CmdError::new("local_engine", e.to_string()))?;
+    state.sync_local_provider().await?;
+    Ok(state.local.views().await)
+}
+
+#[tauri::command]
+pub async fn local_remove_model(state: S<'_>, id: String) -> CmdResult<Vec<LocalModelView>> {
+    if state.local.status().await.is_some_and(|r| r.model_id == id) {
+        state.local.stop().await;
+    }
+    state
+        .local
+        .remove(&id)
+        .map_err(|e| CmdError::new("local_model", e))?;
+    state.sync_local_provider().await?;
+    Ok(state.local.views().await)
+}
+
+#[tauri::command]
+pub async fn local_load_model(state: S<'_>, id: String) -> CmdResult<Vec<LocalModelView>> {
+    state.ensure_local_model(&format!("local/{id}")).await?;
+    Ok(state.local.views().await)
 }

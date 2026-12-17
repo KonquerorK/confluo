@@ -39,6 +39,7 @@ export function ImportSessionsDialog({
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const setActive = useUi((s) => s.setActiveConversation);
+  const setMode = useUi((s) => s.setMode);
   const [sessions, setSessions] = useState<ImportableSession[] | null>(null);
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -82,6 +83,7 @@ export function ImportSessionsDialog({
     try {
       const conv = await api.importSession(s.source, s.id);
       await qc.invalidateQueries({ queryKey: keys.allConversations });
+      setMode("chat");
       setActive(conv.id);
       onClose();
     } catch (e) {

@@ -85,6 +85,8 @@ export const api = {
   regenerateServerToken: () => call("regenerate_server_token", none),
   listIntegrations: () => call("list_integrations", none),
   configureIntegration: (id: string) => call("configure_integration", { id }),
+  rovodevStatus: () => call("rovodev_status", none),
+  configureRovodevMcp: (command?: string) => call("configure_rovodev_mcp", { command: command ?? null }),
   importCatalog: (id: string) => call("import_catalog", { id }),
   hfSearch: (query: string) => call("hf_search", { query }),
   hfFiles: (repo: string) => call("hf_files", { repo }),
@@ -105,4 +107,9 @@ export const api = {
   mcpRefresh: () => call("mcp_refresh", none),
   transcribeAudio: (audioBase64: string, mimeType: string) =>
     call("transcribe_audio", { audioBase64, mimeType }),
+  localListModels: () => call("local_list_models", none),
+  localImportModel: (path: string) => call("local_import_model", { path }),
+  localScanModels: () => call("local_scan_models", none),
+  localRemoveModel: (id: string) => call("local_remove_model", { id }),
+  localLoadModel: (id: string) => call("local_load_model", { id }),
 };

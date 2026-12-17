@@ -150,8 +150,10 @@ export function Sidebar() {
   const [importOpen, setImportOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const pinned = data.filter((c) => c.pinned);
-  const recent = data.filter((c) => !c.pinned);
+  // Séparation stricte Chat / Code : les conversations `code` ne vivent que dans le mode Code.
+  const scoped = data.filter((c) => (mode === "code" ? c.tags.includes("code") : !c.tags.includes("code")));
+  const pinned = scoped.filter((c) => c.pinned);
+  const recent = scoped.filter((c) => !c.pinned);
 
   const confirmDelete = async () => {
     if (!toDelete) return;
@@ -245,7 +247,7 @@ export function Sidebar() {
       <nav className="min-h-0 flex-1 overflow-y-auto px-1.5" aria-busy={isFetching}>
         {section(t("sidebar.pinned"), pinned)}
         {section(t("sidebar.recent"), recent)}
-        {data.length === 0 ? (
+        {scoped.length === 0 ? (
           <p className="px-3 py-6 text-center text-[0.82rem] text-faint">
             {debounced ? t("sidebar.noResults") : t("sidebar.empty")}
           </p>

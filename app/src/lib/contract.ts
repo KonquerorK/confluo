@@ -245,6 +245,31 @@ export interface ImportableSession {
   messageCount: number;
 }
 
+export interface LocalModel {
+  id: string;
+  name: string;
+  path: string;
+  format: string;
+  quantization: string | null;
+  architecture: string | null;
+  contextLength: number | null;
+  sizeBytes: number;
+  chatTemplate: boolean;
+  importedAt: string;
+  loaded: boolean;
+  /** ok ≤ 5 Go, warn ≤ 10 Go, heavy au-delà. */
+  compatible: "ok" | "warn" | "heavy";
+}
+
+export interface EngineProgress {
+  kind: string;
+  name: string;
+  received: number;
+  total: number | null;
+  done: boolean;
+  error: string | null;
+}
+
 export interface HfRepo {
   id: string;
   downloads: number;
@@ -271,6 +296,18 @@ export interface PullDone {
   pullId: string;
   name: string;
   error?: ApiError | null;
+}
+
+export interface RovoStatus {
+  acliPath: string | null;
+  acliFound: boolean;
+  account: string | null;
+  configPath: string;
+  mcpPath: string;
+  mcpConfigured: boolean;
+  /** Dernière erreur de quota trouvée dans les logs Rovo Dev. */
+  quotaIssue: string | null;
+  lastError: string | null;
 }
 
 export interface ServerStatus {
@@ -326,6 +363,10 @@ export interface Commands {
   list_integrations: [Record<string, never>, IntegrationInfo[]];
   /** Écrit le fournisseur `confluo` dans la config du client (sauvegarde .bak). */
   configure_integration: [{ id: string }, IntegrationInfo];
+  /** Diagnostic Rovo Dev (acli, quota, MCP). */
+  rovodev_status: [Record<string, never>, RovoStatus];
+  /** Ajoute Confluo comme serveur MCP dans ~/.rovodev/mcp.json. */
+  configure_rovodev_mcp: [{ command?: string | null }, RovoStatus];
   /** Catalogue complet d'un client connu (`free-pi`), absent de `/models`. */
   import_catalog: [{ id: string }, ManualModel[]];
   /** Recherche de dépôts GGUF sur Hugging Face (ou saisie directe `user/repo`). */
@@ -362,6 +403,13 @@ export interface Commands {
   mcp_refresh: [Record<string, never>, McpServerView[]];
   /** Transcrit un enregistrement audio (base64) en texte (dictée). */
   transcribe_audio: [{ audioBase64: string; mimeType: string }, string];
+  /** Modèles GGUF présents sur le disque (moteur llama.cpp local). */
+  local_list_models: [Record<string, never>, LocalModel[]];
+  local_import_model: [{ path: string }, LocalModel[]];
+  local_scan_models: [Record<string, never>, LocalModel[]];
+  local_remove_model: [{ id: string }, LocalModel[]];
+  /** Démarre le moteur local pour ce modèle (télécharge llama-server si besoin). */
+  local_load_model: [{ id: string }, LocalModel[]];
 }
 
 // ---------- Événements ----------
@@ -393,4 +441,5 @@ export interface Events {
   "pull:progress": PullProgress;
   "pull:done": PullDone;
   "code:approval": CodeApprovalRequest;
+  "engine:progress": EngineProgress;
 }

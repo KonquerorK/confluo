@@ -201,6 +201,8 @@ pub struct AppState {
     pub code: Arc<crate::code::CodeRuntime>,
     /// Serveurs MCP configurés et connectés.
     pub mcp: Arc<crate::mcp::McpManager>,
+    /// Modèles locaux GGUF et moteur llama-server.
+    pub local: Arc<crate::local::LocalEngine>,
 }
 
 impl AppState {
@@ -209,13 +211,15 @@ impl AppState {
         let mcp = Arc::new(crate::mcp::McpManager::load(Some(crate::mcp::config_path(
             data_dir,
         ))));
-        Self::with_store(store, secrets, mcp).await
+        let local = Arc::new(crate::local::LocalEngine::load(data_dir));
+        Self::with_store(store, secrets, mcp, local).await
     }
 
     pub async fn with_store(
         store: Store,
         secrets: Arc<dyn SecretStore>,
         mcp: Arc<crate::mcp::McpManager>,
+        local: Arc<crate::local::LocalEngine>,
     ) -> anyhow::Result<Self> {
         let router = build_router(&store, secrets.as_ref()).await?;
         Ok(Self {
@@ -227,7 +231,85 @@ impl AppState {
             pulls: Mutex::new(HashMap::new()),
             code: Arc::new(crate::code::CodeRuntime::new()),
             mcp,
+            local,
         })
+    }
+
+    // ---------- Modèles locaux (GGUF / llama.cpp) ----------
+
+    /// Enregistre le provider `local` avec la liste des modèles importés.
+    pub async fn sync_local_provider(&self) -> CmdResult<()> {
+        let models = self.local.models();
+        if models.is_empty() {
+            if self.store.get_provider("local").await.is_ok() {
+                let _ = self.store.delete_provider("local").await;
+            }
+            self.reload().await?;
+            return Ok(());
+        }
+        let existing = self.store.get_provider("local").await.ok();
+        let base_url = match self.local.status().await {
+            Some(r) => format!("http://127.0.0.1:{}/v1", r.port),
+            None => existing
+                .as_ref()
+                .and_then(|p| p.base_url.clone())
+                .unwrap_or_else(|| format!("http://127.0.0.1:{}/v1", crate::local::LOCAL_PORT)),
+        };
+        let cfg = ProviderConfig {
+            id: "local".to_string(),
+            kind: confluo_providers::ProviderKind::OpenAiCompatible,
+            display_name: "Moteur local (llama.cpp)".to_string(),
+            base_url: Some(base_url),
+            headers: Default::default(),
+            enabled: true,
+            local: true,
+            models: models
+                .into_iter()
+                .map(|m| confluo_providers::ManualModel {
+                    id: m.id.clone(),
+                    display_name: Some(m.name.clone()),
+                })
+                .collect(),
+        };
+        self.store.save_provider(&cfg).await?;
+        self.reload().await?;
+        Ok(())
+    }
+
+    /// Démarre le moteur local pour `local/<id>` et met le provider à jour.
+    /// Renvoie `true` si le modèle demandé est un modèle local.
+    pub async fn ensure_local_model(&self, model_ref: &str) -> CmdResult<bool> {
+        let Some(id) = model_ref.strip_prefix("local/") else {
+            return Ok(false);
+        };
+        let info = self
+            .local
+            .ensure_running(id)
+            .await
+            .map_err(|e| CmdError::new("local_engine", e))?;
+        tracing::info!(model = %info.model_id, port = info.port, "moteur local prêt");
+        self.sync_local_provider().await?;
+        Ok(true)
+    }
+
+    /// Au démarrage : scan unique au premier lancement puis synchronisation du provider.
+    pub async fn init_local(&self) {
+        if self.local.first_launch() {
+            let engine = self.local.clone();
+            let dirs = crate::local::LocalEngine::default_scan_dirs(engine.data_dir());
+            let added = tokio::task::spawn_blocking(move || engine.scan_dirs(&dirs))
+                .await
+                .unwrap_or_default();
+            if !added.is_empty() {
+                tracing::info!(
+                    count = added.len(),
+                    "modèles GGUF détectés au premier lancement"
+                );
+            }
+        }
+        if let Err(e) = self.sync_local_provider().await {
+            tracing::warn!(error = %e, "synchronisation du provider local impossible");
+        }
     }
 
     async fn reload(&self) -> CmdResult<()> {
@@ -431,6 +513,8 @@ impl AppState {
         if model.trim().is_empty() {
             return Err(CmdError::invalid("aucun modèle sélectionné"));
         }
+        // Modèle local GGUF : démarre llama-server (une seule fois) avant génération.
+        self.ensure_local_model(model).await?;
         let title_seed = if text.is_empty() {
             attachment_title(&attachments)
         } else {
@@ -505,6 +589,7 @@ impl AppState {
         model: &str,
         effort: Option<ReasoningEffort>,
     ) -> CmdResult<RegenerateResult> {
+        self.ensure_local_model(model).await?;
         let user = self.store.get_message(user_message_id).await?;
         if user.role != Role::User
             || self.store.message_conversation(user_message_id).await? != conversation_id
@@ -693,6 +778,7 @@ impl AppState {
             }
         }
         self.mcp.shutdown().await;
+        self.local.stop().await;
         if let Some(h) = self.server.lock().await.handle.take() {
             h.shutdown().await;
         }

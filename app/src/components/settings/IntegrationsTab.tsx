@@ -11,10 +11,11 @@ import { AlertTriangle, Check, CheckCircle2, Copy, Terminal, Wand2 } from "lucid
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, toAppError } from "@/lib/api";
-import type { IntegrationInfo } from "@/lib/contract";
+import type { IntegrationInfo, RovoStatus } from "@/lib/contract";
 import { useModels, useServerStatus } from "@/lib/queries";
 import { cn, copyText } from "@/lib/utils";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 
 const INTEGRATIONS_KEY = ["integrations"] as const;
 
@@ -129,6 +130,80 @@ function PiCard({ info, delay }: { info: IntegrationInfo; delay: number }) {
   );
 }
 
+const ROVO_KEY = ["rovodev-status"] as const;
+
+function RovoCard() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const { data: rovo } = useQuery({ queryKey: ROVO_KEY, queryFn: api.rovodevStatus });
+  const [command, setCommand] = useState("confluo");
+  const configure = useMutation({
+    mutationFn: () => api.configureRovodevMcp(command.trim() || "confluo"),
+    onSuccess: (next) => qc.setQueryData<RovoStatus>(ROVO_KEY, next),
+  });
+  const badge = rovo?.mcpConfigured ? (
+    <Badge tone="ok">
+      <CheckCircle2 className="size-3" /> {t("integrations.rovoMcpConfigured")}
+    </Badge>
+  ) : rovo?.acliFound ? (
+    <Badge tone="warn">{t("integrations.detected")}</Badge>
+  ) : (
+    <Badge tone="muted">{t("integrations.notDetected")}</Badge>
+  );
+  return (
+    <Card title={<><Terminal /> Rovo Dev</>} badge={badge} delay={160}>
+      <p>{t("integrations.rovoText")}</p>
+      {rovo ? (
+        <div className="mt-2 space-y-2">
+          <ul className="space-y-1 text-[0.8rem]">
+            <li className="flex flex-wrap items-center gap-2">
+              <span className={rovo.acliFound ? "text-ok" : "text-danger"}>
+                {rovo.acliFound ? t("integrations.rovoAcliFound") : t("integrations.rovoAcliMissing")}
+              </span>
+              {rovo.acliPath ? <span className="font-mono text-[0.72rem] text-faint">{rovo.acliPath}</span> : null}
+              {rovo.account ? <span className="font-mono text-[0.72rem] text-faint">{rovo.account}</span> : null}
+            </li>
+          </ul>
+          {rovo.quotaIssue ? (
+            <div role="alert" className="rounded border border-warn/40 bg-warn/10 px-2.5 py-2 text-[0.8rem] text-warn">
+              <div className="font-medium">{t("integrations.rovoQuota")}</div>
+              <div className="mt-0.5 break-words">{rovo.quotaIssue}</div>
+              <div className="mt-1 text-[0.75rem] text-muted">{t("integrations.rovoQuotaExplain")}</div>
+            </div>
+          ) : rovo.lastError ? (
+            <p className="text-[0.78rem] text-faint">
+              {t("integrations.rovoLastError")} <span className="font-mono">{rovo.lastError}</span>
+            </p>
+          ) : null}
+          <div className="rounded-[var(--radius)] border border-border bg-surface-2 p-2.5">
+            <div className="text-[0.82rem] font-medium">{t("integrations.rovoMcpTitle")}</div>
+            <p className="mt-0.5 text-[0.78rem] text-muted">{t("integrations.rovoMcpText")}</p>
+            <p className="mt-1 font-mono text-[0.72rem] text-faint">{rovo.mcpPath}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Input
+                aria-label={t("integrations.rovoCommand")}
+                value={command}
+                onChange={(e) => setCommand(e.target.value)}
+                className="h-8 w-52 font-mono text-[0.8rem]"
+                spellCheck={false}
+              />
+              <Button size="sm" variant="accent" onClick={() => configure.mutate()} disabled={configure.isPending}>
+                <Wand2 /> {rovo.mcpConfigured ? t("integrations.reconfigure") : t("integrations.rovoMcpButton")}
+              </Button>
+              {configure.isSuccess ? <span className="text-[0.8rem] text-ok">{t("integrations.done")}</span> : null}
+              {configure.isError ? (
+                <span role="alert" className="text-[0.8rem] text-danger">
+                  {toAppError(configure.error).message}
+                </span>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </Card>
+  );
+}
+
 export function IntegrationsTab() {
   const { t } = useTranslation();
   const { data: status } = useServerStatus();
@@ -183,9 +258,7 @@ export function IntegrationsTab() {
         <CopyBlock label="Python (openai)" code={sdk} />
       </Card>
 
-      <Card title="Rovo Dev" badge={<Badge tone="muted">{t("integrations.unsupported")}</Badge>} delay={160}>
-        <p>{t("integrations.rovoText")}</p>
-      </Card>
+      <RovoCard />
     </div>
   );
 }

@@ -15,6 +15,8 @@ import type {
   ModelEntry,
   ProviderEntry,
   McpServerView,
+  RovoStatus,
+  LocalModel,
 } from "./contract";
 import { activePath } from "./tree";
 
@@ -68,6 +70,10 @@ interface State {
   pulls: Map<string, string>;
   /** Serveurs MCP simulés. */
   mcp: Map<string, McpServerView>;
+  /** Diagnostic Rovo Dev simulé. */
+  rovo: RovoStatus;
+  /** Modèles locaux simulés. */
+  locals: LocalModel[];
 }
 
 function freshState(): State {
@@ -109,11 +115,23 @@ function freshState(): State {
       "pull:progress": new Set(),
       "pull:done": new Set(),
       "code:approval": new Set(),
+      "engine:progress": new Set(),
     },
     seq: 0,
     delay: 18,
     pulls: new Map(),
     mcp: new Map(),
+    locals: [],
+    rovo: {
+      acliPath: "C:\\src\\rovo\\acli.exe",
+      acliFound: true,
+      account: "demo@example.test",
+      configPath: "C:\\Users\\demo\\.rovodev\\config.yml",
+      mcpPath: "C:\\Users\\demo\\.rovodev\\mcp.json",
+      mcpConfigured: false,
+      quotaIssue: null,
+      lastError: null,
+    },
     integrations: new Map<IntegrationId, IntegrationInfo>([
       ["free-pi", { id: "free-pi", configPath: "~/.free-pi/agent/models.json", detected: true, configured: false }],
       ["pi", { id: "pi", configPath: "~/.pi/agent/models.json", detected: false, configured: false }],
@@ -511,6 +529,13 @@ const impl: Impl = {
     return "cfl_" + [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
   },
   list_integrations: () => [...state.integrations.values()].map((i) => ({ ...i })),
+  rovodev_status: () => structuredClone(state.rovo),
+  configure_rovodev_mcp: ({ command }) => {
+    const cmd = command?.trim() || "confluo";
+    if (cmd.length > 1024) throw { code: "invalid_request", message: "commande MCP invalide" };
+    state.rovo.mcpConfigured = true;
+    return structuredClone(state.rovo);
+  },
   configure_integration: ({ id }) => {
     const info = state.integrations.get(id as IntegrationId) ?? notFound(`intégration ${id}`);
     info.detected = true;
@@ -718,6 +743,44 @@ const impl: Impl = {
   transcribe_audio: ({ audioBase64 }) => {
     if (!audioBase64) throw { code: "invalid_request", message: "enregistrement vide" };
     return "Transcription simulée de votre dictée.";
+  },
+  local_list_models: () => structuredClone(state.locals),
+  local_scan_models: () => structuredClone(state.locals),
+  local_import_model: ({ path }) => {
+    const trimmed = path.trim();
+    if (!trimmed) throw { code: "invalid_request", message: "chemin vide" };
+    if (!trimmed.toLowerCase().endsWith(".gguf") && !trimmed.includes("\\") && !trimmed.includes("/")) {
+      throw { code: "local_model", message: "format non pris en charge : choisissez un fichier .gguf" };
+    }
+    const stem = trimmed.split(/[\\/]/).pop()?.replace(/\.gguf$/i, "") || "modele";
+    const id = stem.toLowerCase().replace(/[^a-z0-9._-]/g, "-");
+    if (!state.locals.some((m) => m.id === id)) {
+      state.locals.push({
+        id,
+        name: stem,
+        path: trimmed,
+        format: "GGUF v3",
+        quantization: "Q4_K_M",
+        architecture: "qwen2",
+        contextLength: 8192,
+        sizeBytes: 1_930_000_000,
+        chatTemplate: true,
+        importedAt: new Date().toISOString(),
+        loaded: false,
+        compatible: "ok",
+      });
+    }
+    return structuredClone(state.locals);
+  },
+  local_remove_model: ({ id }) => {
+    state.locals = state.locals.filter((m) => m.id !== id);
+    return structuredClone(state.locals);
+  },
+  local_load_model: ({ id }) => {
+    const m = state.locals.find((x) => x.id === id);
+    if (!m) throw { code: "local_model", message: `modèle local introuvable : ${id}` };
+    for (const x of state.locals) x.loaded = x.id === id;
+    return structuredClone(state.locals);
   },
   import_session: ({ source, id }) => {
     const tag = `import:${source}:${id}`;
