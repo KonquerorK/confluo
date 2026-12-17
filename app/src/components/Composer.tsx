@@ -21,6 +21,7 @@ import {
 import { api, toAppError } from "@/lib/api";
 import type { ContentBlock } from "@/lib/contract";
 import { blobToBase64, pickRecorderMime, recordingSupported } from "@/lib/voice";
+import { cn } from "@/lib/utils";
 import { AttachmentChip } from "./FileCard";
 import { Button } from "./ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "./ui/overlay";
@@ -273,7 +274,11 @@ export function Composer({
       ) : null}
       <div
         ref={box}
-        className="rounded-[calc(var(--radius)+3px)] border border-border-strong bg-surface focus-within:border-accent/70"
+        className={cn(
+          "rounded-[calc(var(--radius)+3px)] border border-border-strong bg-surface",
+          "transition-[border-color,box-shadow] duration-200 ease-out",
+          "focus-within:border-accent/70 focus-within:shadow-[0_0_0_3px_var(--accent-soft)]",
+        )}
       >
         {attachments.length ? (
           <ul className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto px-2.5 pt-2.5" aria-label={t("attach.list")}>

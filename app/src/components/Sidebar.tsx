@@ -5,6 +5,7 @@ import {
   History,
   MessageSquare,
   MoreHorizontal,
+  Palette,
   Pencil,
   Pin,
   PinOff,
@@ -192,18 +193,22 @@ export function Sidebar() {
         <Logo />
         <span className="text-[0.95rem] font-semibold tracking-tight">Confluo</span>
         <div className="flex-1" />
-        <Button
-          size="icon"
-          variant="ghost"
-          onClick={() => setImportOpen(true)}
-          title={t("sessions.title")}
-          aria-label={t("sessions.title")}
-        >
-          <History />
-        </Button>
-        <Button size="icon" variant="ghost" onClick={() => setActive(null)} title={t("sidebar.new")} aria-label={t("sidebar.new")}>
-          <Plus />
-        </Button>
+        {mode === "chat" ? (
+          <>
+            <Button
+              size="icon"
+              variant="ghost"
+              onClick={() => setImportOpen(true)}
+              title={t("sessions.title")}
+              aria-label={t("sessions.title")}
+            >
+              <History />
+            </Button>
+            <Button size="icon" variant="ghost" onClick={() => setActive(null)} title={t("sidebar.new")} aria-label={t("sidebar.new")}>
+              <Plus />
+            </Button>
+          </>
+        ) : null}
       </div>
       <div className="px-2 pb-2">
         <div
@@ -233,23 +238,41 @@ export function Sidebar() {
             </button>
           ))}
         </div>
+        {mode === "code" ? (
+          <div className="mb-2 flex flex-col gap-0.5">
+            <button
+              type="button"
+              onClick={() => setActive(null)}
+              className="cf-press flex items-center gap-2 rounded px-2 py-1.5 text-left text-[0.84rem] text-fg transition-colors hover:bg-hover"
+            >
+              <Plus className="size-3.5 text-accent" /> {t("code.newSession")}
+            </button>
+            <button
+              type="button"
+              onClick={() => openSettings("appearance")}
+              className="cf-press flex items-center gap-2 rounded px-2 py-1.5 text-left text-[0.84rem] text-muted transition-colors hover:bg-hover hover:text-fg"
+            >
+              <Palette className="size-3.5" /> {t("code.personalization")}
+            </button>
+          </div>
+        ) : null}
         <div className="group/search relative">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint transition-colors duration-200 group-focus-within/search:text-accent" />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("sidebar.search")}
-            aria-label={t("sidebar.search")}
+            placeholder={mode === "code" ? t("code.searchSessions") : t("sidebar.search")}
+            aria-label={mode === "code" ? t("code.searchSessions") : t("sidebar.search")}
             className="h-7 pl-8 text-[0.85rem]"
           />
         </div>
       </div>
       <nav className="min-h-0 flex-1 overflow-y-auto px-1.5" aria-busy={isFetching}>
         {section(t("sidebar.pinned"), pinned)}
-        {section(t("sidebar.recent"), recent)}
+        {section(mode === "code" ? t("code.recentSessions") : t("sidebar.recent"), recent)}
         {scoped.length === 0 ? (
           <p className="px-3 py-6 text-center text-[0.82rem] text-faint">
-            {debounced ? t("sidebar.noResults") : t("sidebar.empty")}
+            {debounced ? t("sidebar.noResults") : t(mode === "code" ? "code.emptySessions" : "sidebar.empty")}
           </p>
         ) : null}
       </nav>

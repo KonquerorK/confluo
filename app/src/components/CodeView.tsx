@@ -1,19 +1,31 @@
 /**
  * Mode Code : agent qui lit/écrit des fichiers et lance des commandes dans un
- * dossier de travail, avec approbation des actions sensibles. Réutilise les
- * conversations, le streaming et le rendu Markdown/outils du chat.
+ * dossier de travail, avec approbation des actions sensibles. Présentation
+ * inspirée de Claude Desktop (fil d'Ariane projet / tâche, étapes regroupées
+ * et repliables, indicateur d'activité avec durée et jetons).
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { FolderOpen, PanelLeft, ShieldCheck, Terminal } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowDown,
+  ChevronRight,
+  FilePenLine,
+  FolderOpen,
+  ListChecks,
+  PanelLeft,
+  ShieldCheck,
+  Terminal,
+} from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, on, toAppError } from "@/lib/api";
+import { estimateTokens } from "@/lib/context";
 import type { CodeApprovalRequest, ConversationDetail, MessageNode } from "@/lib/contract";
 import { keys, useConversation, useModels, useSettings } from "@/lib/queries";
 import { useUi, type StreamState } from "@/lib/store";
 import { activePath } from "@/lib/tree";
+import { cn } from "@/lib/utils";
+import { CodeTranscript } from "./CodeTranscript";
 import { Composer } from "./Composer";
-import { MessageItem } from "./MessageItem";
 import { isLocal, ModelPicker } from "./ModelPicker";
 import { pickModel } from "./ChatView";
 import { Button } from "./ui/button";
@@ -34,6 +46,12 @@ function merge(node: MessageNode, s: StreamState | undefined): MessageNode {
 function workspaceOf(tags: string[]): string | null {
   const t = tags.find((x) => x.startsWith("ws:"));
   return t ? t.slice(3) : null;
+}
+
+/** Nom du dossier de travail (dernier segment du chemin). */
+export function projectName(workspace: string): string {
+  const parts = workspace.trim().split(/[\\/]+/).filter(Boolean);
+  return parts.at(-1) ?? "";
 }
 
 export function CodeView() {
@@ -60,6 +78,7 @@ export function CodeView() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [approvals, setApprovals] = useState<CodeApprovalRequest[]>([]);
+  const [atBottom, setAtBottom] = useState(true);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
@@ -127,16 +146,44 @@ export function CodeView() {
   const streamingNode = nodes.find((n) => n.status === "streaming");
   const busy = activeStream || pending;
 
-  useEffect(() => {
-    // Auto-scroll quand le contenu grandit.
+  // Jetons produits par les flux en cours (estimation, comme le panneau Contexte).
+  const liveTokens = useMemo(() => {
+    let n = 0;
+    for (const s of Object.values(streams)) {
+      if (s.conversationId !== activeId || s.done) continue;
+      for (const b of s.content) {
+        if (b.type === "text" || b.type === "thinking") n += estimateTokens(b.text);
+        else if (b.type === "tool_use") n += estimateTokens(JSON.stringify(b.input ?? ""));
+      }
+    }
+    return n;
+  }, [streams, activeId]);
+
+  // Auto-scroll quand le contenu grandit, sauf si l'utilisateur est remonté.
+  useLayoutEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [nodes]);
+  }, [nodes, busy]);
+
+  useEffect(() => {
+    stick.current = true;
+    setAtBottom(true);
+    setError(null);
+  }, [activeId]);
 
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
-    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+    const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stick.current = gap < 60;
+    setAtBottom(gap < Math.max(160, el.clientHeight / 2));
+  };
+
+  const toBottom = () => {
+    const el = scroller.current;
+    if (!el) return;
+    stick.current = true;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   };
 
   const queue = approvals.filter((a) => a.conversationId === activeId);
@@ -203,66 +250,95 @@ export function CodeView() {
     <ModelPicker models={modelList} value={model} onChange={setModel} privacyMode={privacy} />
   );
 
+  const project = projectName(workspace);
+  const taskTitle = conv.data?.conversation.title?.trim() || (activeId ? t("code.untitled") : t("code.newSession"));
+
+  const cards = [
+    { icon: <FolderOpen />, text: t("code.tool1") },
+    { icon: <FilePenLine />, text: t("code.tool2") },
+    { icon: <Terminal />, text: t("code.tool3") },
+    { icon: <ListChecks />, text: t("code.tool4") },
+  ];
+
   return (
     <main className="flex min-w-0 flex-1 flex-col bg-bg">
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
         <Button size="icon" variant="ghost" onClick={toggleSidebar} aria-label={t("chat.toggleSidebar")}>
           <PanelLeft />
         </Button>
-        <span className="flex items-center gap-1.5 text-[0.86rem] font-medium text-fg">
-          <Terminal className="size-4 text-accent" />
-          {t("mode.code")}
-        </span>
-        {privacy && !(modelEntry && isLocal(modelEntry)) ? (
-          <span className="flex items-center gap-1 rounded-full bg-ok/15 px-2 py-0.5 text-[0.72rem] text-ok">
-            <ShieldCheck className="size-3" /> {t("privacy.badge")}
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[0.88rem]">
+          <label
+            title={workspace || t("code.workspace")}
+            className="flex h-8 min-w-0 max-w-[46%] flex-1 items-center gap-1.5 rounded-[var(--radius)] border border-border bg-surface px-2 transition-colors duration-200 focus-within:border-accent"
+          >
+            <FolderOpen className="size-3.5 shrink-0 text-faint" />
+            <Input
+              aria-label={t("code.workspace")}
+              value={workspace}
+              onChange={(e) => setWorkspace(e.target.value)}
+              placeholder={t("code.workspacePlaceholder")}
+              className="h-6 min-w-0 flex-1 border-0 bg-transparent px-0 font-mono text-[0.8rem] shadow-none focus-visible:border-0"
+              spellCheck={false}
+            />
+          </label>
+          <ChevronRight className="size-3.5 shrink-0 text-faint" />
+          <span className="min-w-0 flex-1 truncate font-medium text-fg" title={project ? `${project} — ${taskTitle}` : taskTitle}>
+            {taskTitle}
           </span>
-        ) : null}
-        <div className="flex-1" />
-        <label className="flex min-w-0 max-w-md flex-1 items-center gap-1.5 rounded-[var(--radius)] border border-border bg-surface px-2 focus-within:border-accent">
-          <FolderOpen className="size-3.5 shrink-0 text-faint" />
-          <Input
-            aria-label={t("code.workspace")}
-            value={workspace}
-            onChange={(e) => setWorkspace(e.target.value)}
-            placeholder={t("code.workspacePlaceholder")}
-            className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0 font-mono text-[0.8rem] shadow-none focus-visible:border-0"
-            spellCheck={false}
-          />
-        </label>
+          <span className="hidden shrink-0 rounded-full border border-border px-1.5 py-0.5 text-[0.66rem] font-medium tracking-wider text-muted uppercase sm:inline">
+            {t("mode.code")}
+          </span>
+          {privacy && !(modelEntry && isLocal(modelEntry)) ? (
+            <span className="flex shrink-0 items-center gap-1 rounded-full bg-ok/15 px-2 py-0.5 text-[0.72rem] text-ok">
+              <ShieldCheck className="size-3" /> {t("privacy.badge")}
+            </span>
+          ) : null}
+        </div>
       </header>
 
-      <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
-        {nodes.length === 0 ? (
-          <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-3 px-6 text-center">
-            <span className="flex size-11 items-center justify-center rounded-xl border border-border bg-surface-2">
-              <Terminal className="size-5 text-accent" />
-            </span>
-            <h1 className="text-[1.15rem] font-semibold tracking-tight">{t("code.emptyTitle")}</h1>
-            <p className="max-w-md text-[0.9rem] text-muted">{t("code.emptyText")}</p>
-            <ul className="mt-1 space-y-1 text-left text-[0.82rem] text-faint">
-              <li>· {t("code.tool1")}</li>
-              <li>· {t("code.tool2")}</li>
-              <li>· {t("code.tool3")}</li>
-              <li>· {t("code.tool4")}</li>
-            </ul>
-          </div>
-        ) : (
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 py-5">
-            {nodes.map((n) => (
-              <MessageItem
-                key={n.id}
-                node={n}
-                streaming={n.status === "streaming"}
-                sibling={{ index: 0, count: 1 }}
-                thinkingMs={thinkingMs[n.id]}
-                busy={busy}
-                onPrev={() => {}}
-                onNext={() => {}}
-              />
-            ))}
-          </div>
-        )}
+      <div className="relative min-h-0 flex-1">
+        <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto" data-code-scroller>
+          {nodes.length === 0 ? (
+            <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-4 px-6 text-center">
+              <span className="cf-enter relative flex size-14 items-center justify-center rounded-2xl border border-border bg-surface-2 shadow-sm">
+                <span className="pointer-events-none absolute -inset-1 rounded-[calc(var(--radius)+14px)] border border-accent/25" />
+                <Terminal className="size-6 text-accent" />
+              </span>
+              <div>
+                <h1 className="text-[1.35rem] font-semibold tracking-tight">{t("code.emptyTitle")}</h1>
+                <p className="mx-auto mt-1.5 max-w-md text-[0.9rem] text-muted">{t("code.emptyText")}</p>
+              </div>
+              <ul className="cf-enter mt-1 grid w-full max-w-xl grid-cols-1 gap-2 text-left sm:grid-cols-2">
+                {cards.map((c, i) => (
+                  <li
+                    key={i}
+                    className={cn(
+                      "cf-press flex items-start gap-2 rounded-[var(--radius)] border border-border bg-surface/70 px-3 py-2 text-[0.8rem] text-muted",
+                      "transition-colors duration-200 hover:border-border-strong hover:text-fg [&_svg]:mt-0.5 [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-accent",
+                    )}
+                  >
+                    {c.icon}
+                    <span>{c.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <CodeTranscript nodes={nodes} busy={busy} thinkingMs={thinkingMs} liveTokens={liveTokens} />
+          )}
+        </div>
+        {!atBottom && nodes.length > 0 ? (
+          <button
+            type="button"
+            onClick={toBottom}
+            aria-label={t("code.toBottom")}
+            title={t("code.toBottom")}
+            className="cf-enter absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border-strong bg-surface-2/95 px-3 py-1.5 text-[0.78rem] text-muted shadow-lg backdrop-blur hover:text-fg"
+          >
+            <ArrowDown className="size-3.5" />
+            {t("code.toBottom")}
+          </button>
+        ) : null}
       </div>
 
       {queue.length ? (
