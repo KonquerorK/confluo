@@ -230,6 +230,9 @@ pub struct VoiceSettings {
     pub transcribe_model: String,
     /// Langue de dictée au format BCP 47 (ex. `fr-FR`, vide = auto).
     pub language: Option<String>,
+    /// Source de transcription : `local` (Whisper intégré, téléchargé au
+    /// premier usage) ou `provider` (API `/audio/transcriptions`).
+    pub transcribe_source: String,
 }
 
 impl Default for VoiceSettings {
@@ -241,6 +244,7 @@ impl Default for VoiceSettings {
             transcribe_provider: None,
             transcribe_model: "whisper-1".into(),
             language: None,
+            transcribe_source: "local".into(),
         }
     }
 }
@@ -356,6 +360,12 @@ impl AppSettings {
         {
             return Err("langue de dictée invalide".into());
         }
+        if !matches!(self.voice.transcribe_source.as_str(), "local" | "provider") {
+            return Err(format!(
+                "source de transcription invalide : {}",
+                self.voice.transcribe_source
+            ));
+        }
         let email = self.profile_email.trim();
         if email.len() > 254 || email.chars().any(|c| c.is_control() || c == ' ') {
             return Err("e-mail de profil invalide".into());
@@ -390,6 +400,12 @@ mod tests {
     fn settings_validation() {
         let mut s = AppSettings::default();
         assert!(s.validate().is_ok());
+        assert_eq!(s.voice.transcribe_source, "local");
+        s.voice.transcribe_source = "autre".into();
+        assert!(s.validate().is_err());
+        s.voice.transcribe_source = "provider".into();
+        assert!(s.validate().is_ok());
+        s.voice.transcribe_source = "local".into();
         s.appearance.accent = "red".into();
         assert!(s.validate().is_err());
         s.appearance.accent = "#00ff00".into();

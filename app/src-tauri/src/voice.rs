@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use confluo_store::{SecretStore, Store, VoiceSettings, provider_account};
+use serde::Serialize;
 use serde_json::Value;
 
 use confluo_providers::ProviderKind;
@@ -298,5 +299,160 @@ mod tests {
             "bonjour"
         );
         assert!(parse_transcription(&json!({})).is_err());
+    }
+}
+
+// ---------- Lecture à voix haute (voix système SAPI sous Windows) ----------
+
+/// Voix installées sur le système.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TtsVoice {
+    pub name: String,
+    /// Code de langue (ex. `fr-FR`).
+    pub lang: String,
+    pub gender: String,
+}
+
+/// Analyse la sortie de la commande de liste (une voix par ligne : nom, langue, genre).
+pub fn parse_tts_voices(output: &str) -> Vec<TtsVoice> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split('\t');
+            let name = parts.next()?.trim();
+            if name.is_empty() {
+                return None;
+            }
+            let lang = parts.next().unwrap_or("").trim();
+            let gender = parts.next().unwrap_or("").trim();
+            Some(TtsVoice {
+                name: name.to_string(),
+                lang: lang.to_string(),
+                gender: gender.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// Débit UI (0,5 à 2) → débit SAPI (-10 à 10).
+pub fn sapi_rate(rate: f32) -> i32 {
+    let r = if rate.is_finite() {
+        rate.clamp(0.5, 2.0)
+    } else {
+        1.0
+    };
+    (((r - 1.0) * 5.0).round() as i32).clamp(-10, 10)
+}
+
+fn ps_command(script: &str) -> std::process::Command {
+    let mut c = std::process::Command::new("powershell.exe");
+    c.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    c
+}
+
+const LIST_SCRIPT: &str = "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.GetInstalledVoices() | ForEach-Object { $i = $_.VoiceInfo; Write-Output (\"{0}`t{1}`t{2}\" -f $i.Name, $i.Culture.Name, $i.Gender) }";
+
+/// Liste les voix système (Windows). Renvoie une liste vide si indisponible.
+pub async fn list_tts_voices() -> CmdResult<Vec<TtsVoice>> {
+    if !cfg!(windows) {
+        return Ok(Vec::new());
+    }
+    let out = tokio::task::spawn_blocking(|| ps_command(LIST_SCRIPT).output())
+        .await
+        .map_err(|e| CmdError::new("internal", format!("voix système : {e}")))?
+        .map_err(|e| CmdError::new("tts", format!("impossible de lister les voix : {e}")))?;
+    if !out.status.success() {
+        return Err(CmdError::new(
+            "tts",
+            "les voix système Windows (System.Speech) sont indisponibles",
+        ));
+    }
+    Ok(parse_tts_voices(&String::from_utf8_lossy(&out.stdout)))
+}
+
+const SPEAK_SCRIPT: &str = "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; if ($env:CONFLUO_TTS_VOICE) { try { $s.SelectVoice($env:CONFLUO_TTS_VOICE) } catch {} }; $s.Rate = [int]$env:CONFLUO_TTS_RATE; $text = [Console]::In.ReadToEnd(); if ($text) { $s.Speak($text) }";
+
+static TTS_CHILD: std::sync::OnceLock<std::sync::Mutex<Option<tokio::process::Child>>> =
+    std::sync::OnceLock::new();
+
+/// Lit un texte à voix haute avec les voix système (Windows SAPI). Le processus
+/// précédent est arrêté ; la commande rend la main immédiatement.
+pub async fn tts_speak(text: String, voice: Option<String>, rate: f32) -> CmdResult<()> {
+    if !cfg!(windows) {
+        return Err(CmdError::new(
+            "tts",
+            "voix système indisponible sur ce système",
+        ));
+    }
+    let clean: String = text.chars().take(20_000).collect();
+    if clean.trim().is_empty() {
+        return Err(CmdError::invalid("texte vide"));
+    }
+    tts_stop()?;
+    use tokio::io::AsyncWriteExt;
+    let mut cmd = tokio::process::Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", SPEAK_SCRIPT])
+        .env("CONFLUO_TTS_RATE", sapi_rate(rate).to_string())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    if let Some(v) = voice
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+    {
+        cmd.env("CONFLUO_TTS_VOICE", v);
+    }
+    if cfg!(windows) {
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| CmdError::new("tts", format!("lancement de la voix système : {e}")))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(clean.as_bytes()).await;
+        let _ = stdin.shutdown().await;
+    }
+    let slot = TTS_CHILD.get_or_init(|| std::sync::Mutex::new(None));
+    if let Ok(mut guard) = slot.lock() {
+        *guard = Some(child);
+    }
+    Ok(())
+}
+
+/// Arrête la lecture en cours.
+pub fn tts_stop() -> CmdResult<()> {
+    if let Some(slot) = TTS_CHILD.get()
+        && let Ok(mut guard) = slot.lock()
+        && let Some(mut child) = guard.take()
+    {
+        let _ = child.start_kill();
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tts_tests {
+    use super::*;
+
+    #[test]
+    fn parses_voice_list() {
+        let v = parse_tts_voices(
+            "Microsoft Hortense Desktop\tfr-FR\tFemale\nMicrosoft David Desktop\ten-US\tMale\n",
+        );
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0].name, "Microsoft Hortense Desktop");
+        assert_eq!(v[0].lang, "fr-FR");
+        assert_eq!(v[1].gender, "Male");
+        assert!(parse_tts_voices("\n  \n").is_empty());
+    }
+
+    #[test]
+    fn rate_maps_to_sapi_scale() {
+        assert_eq!(sapi_rate(1.0), 0);
+        assert_eq!(sapi_rate(2.0), 5);
+        assert_eq!(sapi_rate(0.5), -3);
+        assert_eq!(sapi_rate(99.0), 5);
+        assert_eq!(sapi_rate(f32::NAN), 0);
     }
 }

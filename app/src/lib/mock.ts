@@ -46,6 +46,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     transcribeProvider: null,
     transcribeModel: "whisper-1",
     language: null,
+    transcribeSource: "local",
   },
   profileEmail: "the-konqueror@proton.me",
 };
@@ -762,6 +763,12 @@ const impl: Impl = {
     return "Transcription simulée de votre dictée.";
   },
   save_download: ({ filename }) => `C:\\Users\\demo\\Downloads\\${filename}`,
+  tts_list_voices: () => [
+    { name: "Microsoft Hortense Desktop", lang: "fr-FR", gender: "Female" },
+    { name: "Microsoft David Desktop", lang: "en-US", gender: "Male" },
+  ],
+  tts_speak: () => null,
+  tts_stop: () => null,
   local_list_models: () => structuredClone(state.locals),
   local_scan_models: () => structuredClone(state.locals),
   local_import_model: ({ path }) => {

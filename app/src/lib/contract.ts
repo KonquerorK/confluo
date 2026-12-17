@@ -174,6 +174,12 @@ export interface ServerSettings {
   logPrompts: boolean;
 }
 
+export interface TtsVoice {
+  name: string;
+  lang: string;
+  gender: string;
+}
+
 export interface VoiceSettings {
   /** Lit automatiquement les réponses à voix haute (TTS système). */
   speakReplies: boolean;
@@ -185,6 +191,8 @@ export interface VoiceSettings {
   transcribeModel: string;
   /** Langue de dictée BCP 47 (ex. fr-FR), vide = auto. */
   language: string | null;
+  /** `local` (Whisper intégré) ou `provider` (API /audio/transcriptions). */
+  transcribeSource: "local" | "provider";
 }
 
 export interface AppSettings {
@@ -416,6 +424,9 @@ export interface Commands {
   /** Transcrit un enregistrement audio (base64) en texte (dictée). */
   transcribe_audio: [{ audioBase64: string; mimeType: string }, string];
   save_download: [{ filename: string; content: string }, string];
+  tts_list_voices: [Record<string, never>, TtsVoice[]];
+  tts_speak: [{ text: string; voice?: string | null; rate: number }, null];
+  tts_stop: [Record<string, never>, null];
   /** Modèles GGUF présents sur le disque (moteur llama.cpp local). */
   local_list_models: [Record<string, never>, LocalModel[]];
   local_import_model: [{ path: string }, LocalModel[]];

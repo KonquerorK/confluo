@@ -1,15 +1,20 @@
 /**
- * Voix côté webview : enregistrement micro (MediaRecorder) pour la dictée et
- * lecture des réponses via les voix système (SpeechSynthesis).
+ * Voix côté interface : enregistrement micro (MediaRecorder) pour la dictée et
+ * lecture à voix haute. Dans l'application Tauri, la lecture passe par les voix
+ * système Windows (SAPI) via le backend ; dans un navigateur, par SpeechSynthesis.
  */
 import { useEffect, useState } from "react";
+import { api, isTauri } from "./api";
+
+export interface VoiceOption {
+  name: string;
+  lang: string;
+}
 
 export function speechSupported(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    "speechSynthesis" in window &&
-    typeof SpeechSynthesisUtterance !== "undefined"
-  );
+  if (typeof window === "undefined") return false;
+  if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) return true;
+  return "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined";
 }
 
 export function recordingSupported(): boolean {
@@ -45,14 +50,31 @@ export async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
-/** Voix système disponibles (mises à jour quand le moteur les charge). */
-export function useVoices(): SpeechSynthesisVoice[] {
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() =>
-    speechSupported() ? window.speechSynthesis.getVoices() : [],
-  );
+function browserVoices(): VoiceOption[] {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return [];
+  return window.speechSynthesis.getVoices().map((v) => ({ name: v.name, lang: v.lang }));
+}
+
+/** Voix de lecture disponibles (voix système Windows ou SpeechSynthesis). */
+export function useVoices(): VoiceOption[] {
+  const [voices, setVoices] = useState<VoiceOption[]>(() => (isTauri() ? [] : browserVoices()));
   useEffect(() => {
-    if (!speechSupported()) return;
-    const load = () => setVoices(window.speechSynthesis.getVoices());
+    if (isTauri()) {
+      let alive = true;
+      void api
+        .ttsListVoices()
+        .then((list) => {
+          if (alive) setVoices(list.map((v) => ({ name: v.name, lang: v.lang })));
+        })
+        .catch(() => {
+          /* voix indisponibles : la liste reste vide */
+        });
+      return () => {
+        alive = false;
+      };
+    }
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const load = () => setVoices(browserVoices());
     load();
     window.speechSynthesis.addEventListener("voiceschanged", load);
     return () => window.speechSynthesis.removeEventListener("voiceschanged", load);
@@ -60,21 +82,58 @@ export function useVoices(): SpeechSynthesisVoice[] {
   return voices;
 }
 
-/** Lit un texte à voix haute (coupe les réponses longues par phrases). */
-export function speak(
+function normalizeForSpeech(text: string): string {
+  return text.replace(/```[\s\S]*?```/g, " (bloc de code) ").trim();
+}
+
+function waitForVoices(synth: SpeechSynthesis, timeoutMs = 700): Promise<SpeechSynthesisVoice[]> {
+  const now = synth.getVoices();
+  if (now.length) return Promise.resolve(now);
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      synth.removeEventListener("voiceschanged", finish);
+      resolve(synth.getVoices());
+    };
+    synth.addEventListener("voiceschanged", finish);
+    setTimeout(finish, timeoutMs);
+  });
+}
+
+/**
+ * Lit un texte à voix haute (coupe les réponses longues par phrases).
+ * Renvoie `false` si la lecture n'a pas pu démarrer.
+ */
+export async function speak(
   text: string,
   opts: { voiceName?: string | null; rate?: number; lang?: string } = {},
-): boolean {
-  if (!speechSupported() || !text.trim()) return false;
-  const synth = window.speechSynthesis;
-  synth.cancel();
-  const clean = text.replace(/```[\s\S]*?```/g, " (bloc de code) ").trim();
+): Promise<boolean> {
+  const clean = normalizeForSpeech(text);
   if (!clean) return false;
-  const parts = clean.length > 800 ? (clean.match(/[^.!?…\n]+[.!?…\n]*/g) ?? [clean]) : [clean];
-  const voice = opts.voiceName ? synth.getVoices().find((v) => v.name === opts.voiceName) : undefined;
   const rate = Math.min(2, Math.max(0.5, opts.rate ?? 1));
-  const fallbackLang =
-    (typeof document !== "undefined" ? document.documentElement.lang : "") || "fr";
+  if (isTauri()) {
+    try {
+      await api.ttsSpeak(clean, opts.voiceName ?? null, rate);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (!speechSupported()) return false;
+  const synth = window.speechSynthesis;
+  try {
+    synth.cancel();
+    synth.resume?.();
+  } catch {
+    /* moteur sans resume/cancel */
+  }
+  const voices = await waitForVoices(synth);
+  const voice = opts.voiceName ? voices.find((v) => v.name === opts.voiceName) : undefined;
+  const fallbackLang = (typeof document !== "undefined" ? document.documentElement.lang : "") || "fr";
+  const parts = clean.length > 800 ? (clean.match(/[^.!?…\n]+[.!?…\n]*/g) ?? [clean]) : [clean];
+  let queued = 0;
   for (const part of parts) {
     const t = part.trim();
     if (!t) continue;
@@ -83,10 +142,15 @@ export function speak(
     u.lang = voice?.lang || opts.lang || fallbackLang;
     u.rate = rate;
     synth.speak(u);
+    queued += 1;
   }
-  return true;
+  return queued > 0;
 }
 
 export function stopSpeaking(): void {
+  if (isTauri()) {
+    void api.ttsStop().catch(() => {});
+    return;
+  }
   if (speechSupported()) window.speechSynthesis.cancel();
 }

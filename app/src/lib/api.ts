@@ -108,6 +108,10 @@ export const api = {
   transcribeAudio: (audioBase64: string, mimeType: string) =>
     call("transcribe_audio", { audioBase64, mimeType }),
   saveDownload: (filename: string, content: string) => call("save_download", { filename, content }),
+  ttsListVoices: () => call("tts_list_voices", none),
+  ttsSpeak: (text: string, voice?: string | null, rate = 1) =>
+    call("tts_speak", { text, voice: voice ?? null, rate }),
+  ttsStop: () => call("tts_stop", none),
   localListModels: () => call("local_list_models", none),
   localImportModel: (path: string) => call("local_import_model", { path }),
   localScanModels: () => call("local_scan_models", none),

@@ -11,7 +11,8 @@ import {
   splitUserContent,
 } from "./attachments";
 
-const file = (name: string, body: string | Uint8Array<ArrayBuffer>, type = "text/plain") => new File([body], name, { type });
+const file = (name: string, body: string | Uint8Array, type = "text/plain") =>
+  new File([body as BlobPart], name, { type });
 
 describe("blocs fichier", () => {
   it("aller-retour fileBlockText / parseFileBlock", () => {
@@ -92,5 +93,134 @@ describe("modèles manuels", () => {
     expect(catalogFor("https://api.openai.com/v1")).toBeNull();
     expect(catalogFor("https://notfreepi.ai.evil.com")).toBeNull();
     expect(catalogFor(null)).toBeNull();
+  });
+});
+
+describe("documents bureautiques", () => {
+  // ZIP « store » minimal (méthode 0) pour fabriquer un docx de test.
+  function storedZip(files: Record<string, string>): Uint8Array {
+    const enc = new TextEncoder();
+    const parts: Uint8Array[] = [];
+    const central: Uint8Array[] = [];
+    let offset = 0;
+    for (const [name, content] of Object.entries(files)) {
+      const nameB = enc.encode(name);
+      const data = enc.encode(content);
+      const local = new Uint8Array(30 + nameB.length + data.length);
+      const lv = new DataView(local.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(8, 0, true); // méthode store
+      lv.setUint32(18, data.length, true);
+      lv.setUint32(22, data.length, true);
+      lv.setUint16(26, nameB.length, true);
+      local.set(nameB, 30);
+      local.set(data, 30 + nameB.length);
+      parts.push(local);
+      const cd = new Uint8Array(46 + nameB.length);
+      const cv = new DataView(cd.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint32(20, data.length, true);
+      cv.setUint32(24, data.length, true);
+      cv.setUint16(28, nameB.length, true);
+      cv.setUint32(42, offset, true);
+      cd.set(nameB, 46);
+      central.push(cd);
+      offset += local.length;
+    }
+    const cdSize = central.reduce((n, c) => n + c.length, 0);
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, central.length, true);
+    ev.setUint16(10, central.length, true);
+    ev.setUint32(12, cdSize, true);
+    ev.setUint32(16, offset, true);
+    const total = offset + cdSize + 22;
+    const out = new Uint8Array(total);
+    let p = 0;
+    for (const x of parts) {
+      out.set(x, p);
+      p += x.length;
+    }
+    for (const x of central) {
+      out.set(x, p);
+      p += x.length;
+    }
+    out.set(eocd, p);
+    return out;
+  }
+
+  it("lit un classeur xlsx et un classeur xls", async () => {
+    const XLSX = await import("xlsx");
+    for (const bookType of ["xlsx", "biff8"] as const) {
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Produit", "Prix"], ["Pomme", 1.5]]), "Ventes");
+      const data = XLSX.write(wb, { type: "array", bookType }) as ArrayBuffer;
+      const name = bookType === "biff8" ? "ventes.xls" : "ventes.xlsx";
+      const r = await readEntries([{ file: file(name, new Uint8Array(data)), path: name }], []);
+      expect(r.skipped).toEqual([]);
+      expect(r.attachments).toHaveLength(1);
+      const block = r.attachments[0]!.block;
+      const text = block.type === "text" ? block.text : "";
+      expect(text).toContain("## Feuille : Ventes");
+      expect(text).toContain("Pomme");
+      expect(text).toContain("1.5");
+    }
+  });
+
+  it("lit un CSV encodé en Windows-1252", async () => {
+    // « Prénom;Âge\nÉlise;30 » en Windows-1252 (é = 0xE9, É = 0xC9, Â = 0xC2).
+    const bytes = new Uint8Array([
+      0x50, 0x72, 0xe9, 0x6e, 0x6f, 0x6d, 0x3b, 0xc2, 0x67, 0x65, 0x0a, 0xc9, 0x6c, 0x69, 0x73, 0x65, 0x3b, 0x33, 0x30,
+    ]);
+    const r = await readEntries([{ file: file("contacts.csv", bytes, "text/csv"), path: "contacts.csv" }], []);
+    const block = r.attachments[0]!.block;
+    expect(block.type === "text" ? block.text : "").toContain("Prénom;Âge\nÉlise;30");
+  });
+
+  it("lit un document Word docx", async () => {
+    const doc = storedZip({
+      "word/document.xml":
+        '<w:document><w:body><w:p><w:r><w:t>Bonjour</w:t></w:r><w:r><w:t xml:space="preserve"> le monde</w:t></w:r></w:p><w:p><w:r><w:t>Deuxième &amp; paragraphe</w:t></w:r></w:p></w:body></w:document>',
+    });
+    const r = await readEntries([{ file: file("lettre.docx", doc), path: "lettre.docx" }], []);
+    const block = r.attachments[0]!.block;
+    const text = block.type === "text" ? block.text : "";
+    expect(text).toContain("Bonjour le monde\nDeuxième & paragraphe");
+  });
+
+  it("lit un PDF texte simple", async () => {
+    const pdf = `%PDF-1.4
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /Contents 4 0 R >> endobj
+4 0 obj << /Length 44 >>
+stream
+BT /F1 12 Tf 72 720 Td (Bonjour PDF) Tj ET
+endstream
+endobj
+%%EOF
+`;
+    const r = await readEntries([{ file: file("note.pdf", new TextEncoder().encode(pdf)), path: "note.pdf" }], []);
+    const block = r.attachments[0]!.block;
+    expect(block.type === "text" ? block.text : "").toContain("Bonjour PDF");
+  });
+
+  it("nomme les fichiers ignorés et donne la raison", async () => {
+    const r = await readEntries(
+      [
+        { file: file("archive.docx", new TextEncoder().encode("pas un zip")), path: "archive.docx" },
+        { file: file("data.bin", new Uint8Array([1, 0, 2])), path: "data.bin" },
+      ],
+      [],
+    );
+    expect(r.attachments).toEqual([]);
+    expect(r.skipped).toEqual([
+      { path: "archive.docx", reason: "unsupported" },
+      { path: "data.bin", reason: "binary" },
+    ]);
   });
 });

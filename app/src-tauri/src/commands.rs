@@ -619,3 +619,20 @@ pub async fn save_download(filename: String, content: String) -> CmdResult<Strin
         .map_err(|e| CmdError::new("io", format!("écriture impossible : {e}")))?;
     Ok(target.display().to_string())
 }
+
+// ---------- Voix : lecture système (TTS) ----------
+
+#[tauri::command]
+pub async fn tts_list_voices() -> CmdResult<Vec<crate::voice::TtsVoice>> {
+    crate::voice::list_tts_voices().await
+}
+
+#[tauri::command]
+pub async fn tts_speak(text: String, voice: Option<String>, rate: f32) -> CmdResult<()> {
+    crate::voice::tts_speak(text, voice, rate).await
+}
+
+#[tauri::command]
+pub async fn tts_stop() -> CmdResult<()> {
+    crate::voice::tts_stop()
+}

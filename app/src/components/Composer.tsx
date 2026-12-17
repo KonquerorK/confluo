@@ -20,7 +20,14 @@ import {
 } from "@/lib/attachments";
 import { api, toAppError } from "@/lib/api";
 import type { ContentBlock } from "@/lib/contract";
+import { useSettings } from "@/lib/queries";
 import { blobToBase64, pickRecorderMime, recordingSupported } from "@/lib/voice";
+import {
+  getWhisperStatus,
+  subscribeWhisper,
+  transcribeLocal,
+  whisperPhaseLabelKey,
+} from "@/lib/whisper";
 import { cn } from "@/lib/utils";
 import { AttachmentChip } from "./FileCard";
 import { Button } from "./ui/button";
@@ -56,6 +63,11 @@ export function Composer({
   autoFocus?: boolean;
 }) {
   const { t } = useTranslation();
+  const { data: settings } = useSettings();
+  const voiceRef = useRef(settings?.voice);
+  voiceRef.current = settings?.voice;
+  const uiLangRef = useRef(settings?.language);
+  uiLangRef.current = settings?.language;
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -115,8 +127,25 @@ export function Composer({
         if (!blob.size || !mounted.current) return;
         setTranscribing(true);
         void (async () => {
+          let unsubscribe: (() => void) | undefined;
           try {
-            const text = await api.transcribeAudio(await blobToBase64(blob), type);
+            const voice = voiceRef.current;
+            const source = voice?.transcribeSource === "provider" ? "provider" : "local";
+            let text: string;
+            if (source === "local") {
+              // Dictée locale : le modèle se télécharge au premier usage (progression affichée).
+              const showStatus = () => {
+                const st = getWhisperStatus();
+                if (!mounted.current) return;
+                const pct = st.phase === "downloading" && st.progress !== null ? ` ${Math.round(st.progress * 100)} %` : "";
+                setNotice(t("voice.localProgress", { status: `${t(whisperPhaseLabelKey(st))}${pct}` }));
+              };
+              unsubscribe = subscribeWhisper(showStatus);
+              text = await transcribeLocal(blob, voice?.language ?? uiLangRef.current ?? undefined);
+              if (mounted.current) setNotice(null);
+            } else {
+              text = await api.transcribeAudio(await blobToBase64(blob), type);
+            }
             if (!mounted.current) return;
             if (text.trim()) {
               setText((prev) => {
@@ -126,8 +155,12 @@ export function Composer({
               requestAnimationFrame(() => ref.current?.focus());
             }
           } catch (e) {
-            if (mounted.current) setNotice(toAppError(e).message);
+            if (mounted.current) {
+              const message = e instanceof Error ? e.message : toAppError(e).message;
+              setNotice(t("voice.dictateError", { message }));
+            }
           } finally {
+            unsubscribe?.();
             if (mounted.current) setTranscribing(false);
           }
         })();
@@ -158,9 +191,12 @@ export function Composer({
   const report = useCallback(
     (r: ReadResult) => {
       if (!r.skipped.length) return setNotice(null);
-      const reasons = new Set(r.skipped.map((s) => s.reason));
-      const why = [...reasons].map((x) => t(`attach.skip.${x}`)).join(", ");
-      setNotice(t("attach.skipped", { count: r.skipped.length, why }));
+      // Nomme chaque fichier ignoré et la raison, pour savoir lequel corriger.
+      const shown = r.skipped
+        .slice(0, 4)
+        .map((s) => `${s.path.split(/[\\/]/).pop() || s.path} (${t(`attach.skip.${s.reason}`)})`);
+      const extra = r.skipped.length > shown.length ? ` +${r.skipped.length - shown.length}` : "";
+      setNotice(t("attach.skippedList", { list: shown.join(", ") + extra }));
     },
     [t],
   );

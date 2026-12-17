@@ -55,6 +55,18 @@ if (!isTauri() && new URLSearchParams(window.location.search).has("demo")) {
   }
 }
 
+// Modèle de dictée local : téléchargement en arrière-plan au premier lancement
+// (progression et état visibles dans Réglages → Voix et dans le composer).
+if (typeof navigator === "undefined" || navigator.onLine !== false) {
+  setTimeout(() => {
+    void import("./lib/whisper")
+      .then((m) => m.prepareWhisper())
+      .catch(() => {
+        /* erreur exposée dans le store whisper */
+      });
+  }, 1500);
+}
+
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

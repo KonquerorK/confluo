@@ -164,7 +164,7 @@ export function ChatView() {
         .map((b) => (b.type === "text" ? b.text : ""))
         .join("\n\n");
       if (text.trim()) {
-        speak(text, {
+        void speak(text, {
           voiceName: voice?.ttsVoice,
           rate: voice?.rate,
           lang: settings.data?.language === "en" ? "en-US" : "fr-FR",

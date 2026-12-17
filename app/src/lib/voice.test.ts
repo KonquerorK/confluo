@@ -15,8 +15,8 @@ describe("voix", () => {
     expect(typeof speechSupported()).toBe("boolean");
   });
 
-  it("ne lève pas d'erreur si la synthèse vocale est absente", () => {
-    expect(speak("bonjour")).toBe(false);
+  it("ne lève pas d'erreur si la synthèse vocale est absente", async () => {
+    await expect(speak("bonjour")).resolves.toBe(false);
     expect(() => stopSpeaking()).not.toThrow();
   });
 });

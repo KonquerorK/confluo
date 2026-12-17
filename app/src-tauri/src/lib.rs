@@ -163,6 +163,9 @@ pub fn run() {
             commands::mcp_refresh,
             commands::transcribe_audio,
             commands::save_download,
+            commands::tts_list_voices,
+            commands::tts_speak,
+            commands::tts_stop,
         ])
         .build(tauri::generate_context!());
 

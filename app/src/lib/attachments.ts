@@ -5,10 +5,13 @@
  * contenu est affiché ensuite sous forme de carte « Lu » repliable.
  */
 import type { ContentBlock } from "./contract";
+import { documentKind, extractDocument, textFromBytes } from "./docText";
 
 export const LIMITS = {
   /** Fichier texte individuel. */
   fileBytes: 512 * 1024,
+  /** Document bureautique (xlsx, xls, docx, pdf…). */
+  docBytes: 12 * 1024 * 1024,
   /** Image individuelle (avant base64). */
   imageBytes: 5 * 1024 * 1024,
   /** Total d'un message (≈ limite backend de 20 Mo en base64). */
@@ -36,7 +39,7 @@ const SKIP_DIRS = new Set([
 
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
-export type SkipReason = "binary" | "tooLarge" | "limit";
+export type SkipReason = "binary" | "tooLarge" | "limit" | "unsupported";
 
 export interface Attachment {
   id: string;
@@ -150,16 +153,32 @@ export async function readFile(
       preview: `data:${file.type};base64,${data}`,
     };
   }
+  // Documents bureautiques : extraction du texte (tableur, Word, PDF).
+  if (documentKind(path)) {
+    if (file.size > LIMITS.docBytes) return { path, reason: "tooLarge" };
+    if (file.size > budget) return { path, reason: "limit" };
+    const bytes = await bytesOf(file);
+    try {
+      const extracted = await extractDocument(bytes, path);
+      return fileAttachment(path, file.size, extracted.replace(/\r\n?/g, "\n"));
+    } catch {
+      return { path, reason: "unsupported" };
+    }
+  }
   if (file.size > LIMITS.fileBytes) return { path, reason: "tooLarge" };
   if (file.size > budget) return { path, reason: "limit" };
   const bytes = await bytesOf(file);
   if (looksBinary(bytes)) return { path, reason: "binary" };
-  const text = new TextDecoder("utf-8").decode(bytes).replace(/\r\n/g, "\n");
+  const text = textFromBytes(bytes).replace(/\r\n?/g, "\n");
+  return fileAttachment(path, file.size, text);
+}
+
+function fileAttachment(path: string, size: number, text: string): Attachment {
   return {
     id: newId(),
     path,
     kind: "file",
-    size: file.size,
+    size,
     lines: countLines(text),
     block: { type: "text", text: fileBlockText(path, text) },
   };
