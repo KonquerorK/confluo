@@ -15,3 +15,5 @@ app/src-tauri/gen/schemas/
 .DS_Store
 tmp_rovodev_*
 app/src-tauri/gen/
+
+Confluo-test.exe
