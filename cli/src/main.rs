@@ -18,6 +18,8 @@ use confluo_store::{
 };
 use futures::StreamExt;
 
+mod mcp;
+
 #[derive(Parser, Debug)]
 #[command(
     name = "confluo",
@@ -65,6 +67,8 @@ enum Command {
     /// Token du serveur local.
     #[command(subcommand)]
     Token(TokenCmd),
+    /// Expose Confluo comme serveur MCP stdio (pour Claude Desktop, IDE, autres agents).
+    Mcp,
 }
 
 #[derive(Subcommand, Debug)]
@@ -214,6 +218,7 @@ async fn main() -> Result<()> {
         Command::Providers(cmd) => providers(&store, &secrets, cmd).await,
         Command::Alias(cmd) => alias(&store, cmd).await,
         Command::Token(cmd) => token(&secrets, cmd).await,
+        Command::Mcp => mcp::serve(store, &secrets).await,
     }
 }
 

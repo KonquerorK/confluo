@@ -411,6 +411,7 @@ pub async fn code_send(
         events: events(&app),
         runtime: state.code.clone(),
         approvals: Arc::new(TauriApprovals(app.clone())),
+        mcp: state.mcp.clone(),
         conversation_id: conversation_id.clone(),
         workspace: ws,
         model,
@@ -445,4 +446,36 @@ pub async fn code_approve(
 pub async fn code_stop(state: S<'_>, conversation_id: String) -> CmdResult<()> {
     state.code.stop(&conversation_id);
     Ok(())
+}
+
+// ---------- Serveurs MCP ----------
+
+use crate::mcp::{self, McpServerConfig, McpServerView};
+
+#[tauri::command]
+pub async fn mcp_list_servers(state: S<'_>) -> CmdResult<Vec<McpServerView>> {
+    mcp::list(&state.mcp).await
+}
+
+#[tauri::command]
+pub async fn mcp_save_server(
+    state: S<'_>,
+    config: McpServerConfig,
+) -> CmdResult<Vec<McpServerView>> {
+    mcp::save(&state.mcp, config).await
+}
+
+#[tauri::command]
+pub async fn mcp_delete_server(state: S<'_>, name: String) -> CmdResult<Vec<McpServerView>> {
+    mcp::remove(&state.mcp, &name).await
+}
+
+#[tauri::command]
+pub async fn mcp_import_config(state: S<'_>, config_json: String) -> CmdResult<Vec<McpServerView>> {
+    mcp::import_config(&state.mcp, &config_json).await
+}
+
+#[tauri::command]
+pub async fn mcp_refresh(state: S<'_>) -> CmdResult<Vec<McpServerView>> {
+    mcp::refresh(&state.mcp).await
 }

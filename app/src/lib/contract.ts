@@ -182,6 +182,36 @@ export interface IntegrationInfo {
 
 export type SessionSource = "free-pi" | "pi" | "rovodev";
 
+export type McpKind = "stdio" | "http";
+
+export interface McpServerConfig {
+  name: string;
+  type: McpKind;
+  command?: string | null;
+  args?: string[];
+  env?: Record<string, string>;
+  url?: string | null;
+  headers?: Record<string, string>;
+  enabled?: boolean;
+}
+
+export interface McpToolInfo {
+  name: string;
+  description: string;
+  inputSchema: unknown;
+}
+
+export interface McpServerView extends McpServerConfig {
+  type: McpKind;
+  args: string[];
+  env: Record<string, string>;
+  headers: Record<string, string>;
+  enabled: boolean;
+  connected: boolean;
+  error?: string | null;
+  tools: McpToolInfo[];
+}
+
 export type CodeApprovalDecision = "allow" | "always" | "deny";
 
 export interface CodeApprovalRequest {
@@ -308,6 +338,13 @@ export interface Commands {
   /** Répond à une demande d'approbation d'outil (`code:approval`). */
   code_approve: [{ requestId: string; decision: CodeApprovalDecision }, null];
   code_stop: [{ conversationId: string }, null];
+  /** Serveurs MCP configurés (état de connexion et outils). */
+  mcp_list_servers: [Record<string, never>, McpServerView[]];
+  mcp_save_server: [{ config: McpServerConfig }, McpServerView[]];
+  mcp_delete_server: [{ name: string }, McpServerView[]];
+  /** Importe un contenu `claude_desktop_config.json` (clé mcpServers). */
+  mcp_import_config: [{ configJson: string }, McpServerView[]];
+  mcp_refresh: [Record<string, never>, McpServerView[]];
 }
 
 // ---------- Événements ----------

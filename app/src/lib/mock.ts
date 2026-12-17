@@ -14,6 +14,7 @@ import type {
   MessageNode,
   ModelEntry,
   ProviderEntry,
+  McpServerView,
 } from "./contract";
 import { activePath } from "./tree";
 
@@ -56,6 +57,8 @@ interface State {
   integrations: Map<IntegrationId, IntegrationInfo>;
   /** Téléchargements HF simulés : id → nom du modèle. */
   pulls: Map<string, string>;
+  /** Serveurs MCP simulés. */
+  mcp: Map<string, McpServerView>;
 }
 
 function freshState(): State {
@@ -101,6 +104,7 @@ function freshState(): State {
     seq: 0,
     delay: 18,
     pulls: new Map(),
+    mcp: new Map(),
     integrations: new Map<IntegrationId, IntegrationInfo>([
       ["free-pi", { id: "free-pi", configPath: "~/.free-pi/agent/models.json", detected: true, configured: false }],
       ["pi", { id: "pi", configPath: "~/.pi/agent/models.json", detected: false, configured: false }],
@@ -620,6 +624,88 @@ const impl: Impl = {
   },
   code_approve: () => null,
   code_stop: () => null,
+  mcp_list_servers: () => [...state.mcp.values()].map((s) => structuredClone(s)),
+  mcp_save_server: ({ config }) => {
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(config.name)) {
+      throw { code: "invalid_request", message: "nom de serveur invalide" };
+    }
+    if (config.type === "stdio" ? !config.command?.trim() : !config.url?.trim()) {
+      throw { code: "invalid_request", message: "commande ou URL manquante" };
+    }
+    const view: McpServerView = {
+      ...config,
+      args: config.args ?? [],
+      env: config.env ?? {},
+      headers: config.headers ?? {},
+      enabled: config.enabled ?? true,
+      connected: config.enabled ?? true,
+      error: null,
+      tools: (config.enabled ?? true)
+        ? [
+            {
+              name: "decompile",
+              description: `Outil simulé de ${config.name}`,
+              inputSchema: { type: "object", properties: {} },
+            },
+          ]
+        : [],
+    };
+    state.mcp.set(config.name, view);
+    return [...state.mcp.values()].map((s) => structuredClone(s));
+  },
+  mcp_delete_server: ({ name }) => {
+    state.mcp.delete(name);
+    return [...state.mcp.values()].map((s) => structuredClone(s));
+  },
+  mcp_import_config: ({ configJson }) => {
+    let parsed: { mcpServers?: Record<string, { command?: string; args?: string[]; url?: string; disabled?: boolean }> };
+    try {
+      parsed = JSON.parse(configJson);
+    } catch {
+      throw { code: "invalid_request", message: "JSON illisible" };
+    }
+    const servers = parsed.mcpServers;
+    if (!servers || typeof servers !== "object") {
+      throw { code: "invalid_request", message: "clé « mcpServers » absente" };
+    }
+    let imported = 0;
+    for (const [rawName, entry] of Object.entries(servers)) {
+      const name = rawName.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 32);
+      if (!name) continue;
+      if (entry.command) {
+        state.mcp.set(name, {
+          name,
+          type: "stdio",
+          command: entry.command,
+          args: entry.args ?? [],
+          env: {},
+          headers: {},
+          enabled: !entry.disabled,
+          connected: !entry.disabled,
+          error: null,
+          tools: [{ name: "decompile", description: "Outil simulé", inputSchema: {} }],
+        });
+        imported += 1;
+      } else if (entry.url) {
+        state.mcp.set(name, {
+          name,
+          type: "http",
+          url: entry.url,
+          args: [],
+          env: {},
+          headers: {},
+          enabled: !entry.disabled,
+          connected: !entry.disabled,
+          error: null,
+          tools: [],
+        });
+        imported += 1;
+      }
+    }
+    if (!imported) throw { code: "invalid_request", message: "aucun serveur exploitable" };
+    return [...state.mcp.values()].map((s) => structuredClone(s));
+  },
+  mcp_refresh: () => [...state.mcp.values()].map((s) => structuredClone(s)),
   import_session: ({ source, id }) => {
     const tag = `import:${source}:${id}`;
     for (const c of state.conversations.values()) {

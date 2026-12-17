@@ -8,6 +8,7 @@ pub mod commands;
 pub mod error;
 pub mod hub;
 pub mod integrations;
+pub mod mcp;
 pub mod sessions;
 pub mod state;
 
@@ -84,6 +85,10 @@ pub fn run() {
             tracing::info!(data_dir = %dir.display(), "Confluo démarré");
             let state = Arc::new(state);
             app.manage(state.clone());
+            let mcp_state = state.clone();
+            tauri::async_runtime::spawn(async move {
+                mcp_state.mcp.connect_enabled().await;
+            });
             tauri::async_runtime::spawn(async move { state.restart_server().await });
             create_tray(app.handle())?;
             Ok(())
@@ -131,6 +136,11 @@ pub fn run() {
             commands::code_send,
             commands::code_approve,
             commands::code_stop,
+            commands::mcp_list_servers,
+            commands::mcp_save_server,
+            commands::mcp_delete_server,
+            commands::mcp_import_config,
+            commands::mcp_refresh,
         ])
         .build(tauri::generate_context!());
 

@@ -21,6 +21,7 @@ export type SettingsTab =
   | "general"
   | "providers"
   | "models"
+  | "mcp"
   | "appearance"
   | "server"
   | "integrations"

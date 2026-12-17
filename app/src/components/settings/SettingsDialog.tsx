@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Blocks, Check, Copy, HardDrive, KeyRound, Monitor, Moon, Palette, Plug, Server, Shield, SlidersHorizontal, Sun } from "lucide-react";
+import { Blocks, Cable, Check, Copy, HardDrive, KeyRound, Monitor, Moon, Palette, Plug, Server, Shield, SlidersHorizontal, Sun } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, toAppError } from "@/lib/api";
@@ -23,6 +23,7 @@ import { Field, Input, Select } from "../ui/input";
 import { Dialog, DialogContent, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/overlay";
 import { HfModels } from "./HfModels";
 import { IntegrationsTab } from "./IntegrationsTab";
+import { McpTab } from "./McpTab";
 import { ProvidersTab } from "./ProvidersTab";
 
 type PaletteKey = keyof Dict["appearance"]["palettes"];
@@ -400,6 +401,7 @@ const TABS: { id: SettingsTab; icon: ReactNode }[] = [
   { id: "general", icon: <SlidersHorizontal /> },
   { id: "providers", icon: <Plug /> },
   { id: "models", icon: <HardDrive /> },
+  { id: "mcp", icon: <Cable /> },
   { id: "appearance", icon: <Palette /> },
   { id: "server", icon: <Server /> },
   { id: "integrations", icon: <Blocks /> },
@@ -454,6 +456,9 @@ export function SettingsDialog() {
                 </TabsContent>
                 <TabsContent value="models">
                   <HfModels />
+                </TabsContent>
+                <TabsContent value="mcp">
+                  <McpTab />
                 </TabsContent>
                 <TabsContent value="appearance">
                   <AppearanceTab s={settings} update={update} />

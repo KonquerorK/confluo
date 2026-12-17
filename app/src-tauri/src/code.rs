@@ -20,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::chat::{ChatEvents, ChunkEvent, ContentBuilder, DoneEvent, history};
 use crate::error::{CmdError, CmdResult};
+use crate::mcp::{McpAgentTool, McpManager};
 
 const MAX_STEPS: usize = 24;
 const MAX_READ_BYTES: usize = 200 * 1024;
@@ -290,10 +291,34 @@ pub fn tool_defs() -> Vec<ToolDef> {
     ]
 }
 
+/// Outils intégrés + outils des serveurs MCP connectés.
+pub fn agent_tools(mcp: &[McpAgentTool]) -> Vec<ToolDef> {
+    let mut defs = tool_defs();
+    for t in mcp {
+        let parameters = if t.schema.is_object() {
+            t.schema.clone()
+        } else {
+            json!({"type": "object", "properties": {}})
+        };
+        let description = if t.description.trim().is_empty() {
+            format!("Outil MCP du serveur {}", t.server)
+        } else {
+            format!("[MCP {}] {}", t.server, t.description)
+        };
+        defs.push(ToolDef {
+            name: t.prefixed.clone(),
+            description,
+            parameters,
+        });
+    }
+    defs
+}
+
 fn system_prompt(workspace: &Path) -> String {
     format!(
         "You are Confluo Code, a coding agent working inside the folder `{}`.\n\
          Use the provided tools to inspect and modify files: list_dir, read_file, write_file, run_command.\n\
+         Tools named `mcp__<server>__<tool>` come from connected MCP servers (for example reverse-engineering tools); use them when the task needs them.\n\
          All paths are relative to the workspace; never use absolute paths or `..`.\n\
          Read before you edit, make focused changes, and keep answers concise. Report what you changed and what you verified.\n\
          If a tool is denied or fails, adapt instead of repeating it blindly.",
@@ -474,6 +499,7 @@ pub struct CodeTurn {
     pub events: std::sync::Arc<dyn ChatEvents>,
     pub runtime: std::sync::Arc<CodeRuntime>,
     pub approvals: std::sync::Arc<dyn ApprovalSink>,
+    pub mcp: std::sync::Arc<McpManager>,
     pub conversation_id: String,
     pub workspace: PathBuf,
     pub model: String,
@@ -489,12 +515,13 @@ enum StreamOutcome {
 
 impl CodeTurn {
     pub async fn run(self) {
+        let mcp_tools = self.mcp.tools_for_agent().await;
         let mut parent = self.parent_id.clone();
         for _ in 0..MAX_STEPS {
             if self.cancel.is_cancelled() {
                 return;
             }
-            let (next_parent, tool_calls) = self.one_step(&parent).await;
+            let (next_parent, tool_calls) = self.one_step(&parent, &mcp_tools).await;
             let Some(np) = next_parent else {
                 return;
             };
@@ -514,7 +541,7 @@ impl CodeTurn {
                             });
                             continue;
                         }
-                        let (content, is_error) = self.execute(&name, &input).await;
+                        let (content, is_error) = self.execute(&name, &input, &mcp_tools).await;
                         results.push(ContentBlock::ToolResult {
                             tool_use_id: id,
                             content,
@@ -567,6 +594,7 @@ impl CodeTurn {
     async fn one_step(
         &self,
         parent: &str,
+        mcp_tools: &[McpAgentTool],
     ) -> (Option<String>, Option<Vec<(String, String, Value)>>) {
         let path = match self.store.path_to(parent).await {
             Ok(p) => p,
@@ -584,7 +612,7 @@ impl CodeTurn {
             model: self.model.clone(),
             system: Some(system),
             messages,
-            tools: tool_defs(),
+            tools: agent_tools(mcp_tools),
             ..Default::default()
         };
         let assistant = match self
@@ -721,7 +749,27 @@ impl CodeTurn {
         }
     }
 
-    async fn execute(&self, name: &str, input: &Value) -> (String, bool) {
+    async fn execute(
+        &self,
+        name: &str,
+        input: &Value,
+        mcp_tools: &[McpAgentTool],
+    ) -> (String, bool) {
+        if let Some(t) = mcp_tools.iter().find(|t| t.prefixed == name) {
+            let summary = format!(
+                "MCP {}.{} — {}",
+                t.server,
+                t.tool,
+                truncate(&input.to_string(), 160).replace('\n', " ")
+            );
+            if !self.approve(&t.prefixed, summary).await {
+                return ("Action refusée par l'utilisateur.".into(), true);
+            }
+            return match self.mcp.call_tool(&t.server, &t.tool, input.clone()).await {
+                Ok((text, is_error)) => (text, is_error),
+                Err(e) => (format!("Erreur MCP : {e}"), true),
+            };
+        }
         let ws = self.workspace.clone();
         let inp = input.clone();
         match name {
@@ -783,6 +831,36 @@ mod tests {
             vec!["list_dir", "read_file", "write_file", "run_command"]
         );
         assert!(defs.iter().all(|d| d.parameters["type"] == "object"));
+    }
+
+    #[test]
+    fn mcp_tools_are_exposed_to_the_agent() {
+        let mcp = vec![McpAgentTool {
+            prefixed: "mcp__ghidra__decompile".into(),
+            server: "ghidra".into(),
+            tool: "decompile".into(),
+            description: "Décompile une fonction".into(),
+            schema: json!({"type": "object", "properties": {"addr": {"type": "string"}}}),
+        }];
+        let defs = agent_tools(&mcp);
+        assert_eq!(defs.len(), tool_defs().len() + 1);
+        let t = defs
+            .iter()
+            .find(|d| d.name == "mcp__ghidra__decompile")
+            .expect("outil MCP");
+        assert!(t.description.contains("[MCP ghidra]"));
+        assert_eq!(t.parameters["properties"]["addr"]["type"], "string");
+        let fallback = agent_tools(&[McpAgentTool {
+            prefixed: "mcp__x__y".into(),
+            server: "x".into(),
+            tool: "y".into(),
+            description: String::new(),
+            schema: json!("pas un objet"),
+        }]);
+        assert_eq!(
+            fallback.last().expect("dernier").parameters["type"],
+            "object"
+        );
     }
 
     #[test]

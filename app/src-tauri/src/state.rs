@@ -199,15 +199,24 @@ pub struct AppState {
     pulls: Mutex<HashMap<String, CancellationToken>>,
     /// Mode Code : exécutions d'agent et approbations en attente.
     pub code: Arc<crate::code::CodeRuntime>,
+    /// Serveurs MCP configurés et connectés.
+    pub mcp: Arc<crate::mcp::McpManager>,
 }
 
 impl AppState {
     pub async fn open(data_dir: &Path, secrets: Arc<dyn SecretStore>) -> anyhow::Result<Self> {
         let store = Store::open(&db_path(data_dir)).await?;
-        Self::with_store(store, secrets).await
+        let mcp = Arc::new(crate::mcp::McpManager::load(Some(crate::mcp::config_path(
+            data_dir,
+        ))));
+        Self::with_store(store, secrets, mcp).await
     }
 
-    pub async fn with_store(store: Store, secrets: Arc<dyn SecretStore>) -> anyhow::Result<Self> {
+    pub async fn with_store(
+        store: Store,
+        secrets: Arc<dyn SecretStore>,
+        mcp: Arc<crate::mcp::McpManager>,
+    ) -> anyhow::Result<Self> {
         let router = build_router(&store, secrets.as_ref()).await?;
         Ok(Self {
             store,
@@ -217,6 +226,7 @@ impl AppState {
             generations: Mutex::new(HashMap::new()),
             pulls: Mutex::new(HashMap::new()),
             code: Arc::new(crate::code::CodeRuntime::new()),
+            mcp,
         })
     }
 
@@ -682,6 +692,7 @@ impl AppState {
                 t.cancel();
             }
         }
+        self.mcp.shutdown().await;
         if let Some(h) = self.server.lock().await.handle.take() {
             h.shutdown().await;
         }
