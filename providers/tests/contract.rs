@@ -13,7 +13,7 @@ use confluo_core::{
 use confluo_providers::{ProviderConfig, ProviderKind, build_provider};
 use futures::StreamExt;
 use serde_json::json;
-use wiremock::matchers::{header, method, path};
+use wiremock::matchers::{body_partial_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 #[derive(Clone, Copy, Debug)]
@@ -486,8 +486,9 @@ async fn list_models_per_adapter() {
 #[tokio::test]
 async fn openai_requires_key_and_filters_models() {
     let server = MockServer::start().await;
+    // Base sans /v1 : le format OpenAI natif ajoute le préfixe /v1.
     Mock::given(method("GET"))
-        .and(path("/models"))
+        .and(path("/v1/models"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": [{"id": "gpt-4.1"}, {"id": "text-embedding-3-small"}, {"id": "whisper-1"}]})))
         .mount(&server)
         .await;
@@ -536,4 +537,94 @@ async fn thinking_is_streamed() {
         );
         assert_eq!(text_of(&items), "42", "{kind:?}");
     }
+}
+
+#[tokio::test]
+async fn json_reply_to_stream_request_is_replayed_as_chunks() {
+    // Serveur qui ignore `stream: true` et répond en JSON complet : la réponse
+    // est rejouée en chunks (même rendu que les modèles locaux).
+    for kind in [Kind::OpenAi, Kind::Anthropic] {
+        let body = match kind {
+            Kind::OpenAi => json!({
+                "choices": [{"message": {"role": "assistant", "content": "Bonjour"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 5, "completion_tokens": 2}
+            })
+            .to_string(),
+            Kind::Anthropic => json!({
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Bonjour"}],
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 5, "output_tokens": 2}
+            })
+            .to_string(),
+            Kind::Ollama => unreachable!(),
+        };
+        let (_server, p) = serve(
+            kind,
+            ResponseTemplate::new(200).set_body_raw(body.into_bytes(), "application/json"),
+        )
+        .await;
+        let items: Vec<Result<ChatChunk, ProviderError>> =
+            p.chat_stream(req()).await.expect("stream").collect().await;
+        assert_eq!(text_of(&items), "Bonjour", "{kind:?}");
+        assert!(
+            matches!(items.last(), Some(Ok(ChatChunk::Finish { .. }))),
+            "{kind:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn stream_options_rejected_is_retried_without() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            Kind::OpenAi.text_stream(true).into_bytes(),
+            "text/event-stream",
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/chat/completions"))
+        .and(body_partial_json(
+            json!({"stream_options": {"include_usage": true}}),
+        ))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({
+            "error": {"message": "unknown field stream_options", "type": "invalid_request_error"}
+        })))
+        .mount(&server)
+        .await;
+    let p = Kind::OpenAi.provider(&server.uri());
+    let items: Vec<Result<ChatChunk, ProviderError>> =
+        p.chat_stream(req()).await.expect("stream").collect().await;
+    assert_eq!(text_of(&items), "Bonjour");
+}
+
+#[tokio::test]
+async fn anthropic_base_with_v1_does_not_double_path() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            Kind::Anthropic.text_stream(true).into_bytes(),
+            "text/event-stream",
+        ))
+        .mount(&server)
+        .await;
+    let cfg = ProviderConfig {
+        id: "a".into(),
+        kind: ProviderKind::Anthropic,
+        display_name: "A".into(),
+        base_url: Some(format!("{}/v1", server.uri())),
+        headers: BTreeMap::new(),
+        enabled: true,
+        local: false,
+        models: Vec::new(),
+    };
+    let p = build_provider(&cfg, Some(Secret::new("test-key-0123456789"))).expect("build");
+    let items: Vec<Result<ChatChunk, ProviderError>> =
+        p.chat_stream(req()).await.expect("stream").collect().await;
+    assert_eq!(text_of(&items), "Bonjour");
 }

@@ -59,6 +59,8 @@ pub struct ProviderTestResult {
     pub ok: bool,
     pub error: Option<ApiError>,
     pub model_count: Option<usize>,
+    /// Premiers identifiants de modèles listés par le fournisseur.
+    pub models: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -402,11 +404,13 @@ impl AppState {
                 ok: true,
                 error: None,
                 model_count: Some(models.len()),
+                models: models.iter().take(50).map(|m| m.id.clone()).collect(),
             },
             Err(e) => ProviderTestResult {
                 ok: false,
                 error: Some(ApiError::from(&e)),
                 model_count: None,
+                models: Vec::new(),
             },
         })
     }

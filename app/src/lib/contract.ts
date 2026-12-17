@@ -101,6 +101,8 @@ export interface ProviderTestResult {
   ok: boolean;
   error?: ApiError | null;
   modelCount?: number | null;
+  /** Premiers identifiants de modèles listés par le fournisseur. */
+  models?: string[];
 }
 
 export interface ConversationSummary {
@@ -413,6 +415,7 @@ export interface Commands {
   mcp_refresh: [Record<string, never>, McpServerView[]];
   /** Transcrit un enregistrement audio (base64) en texte (dictée). */
   transcribe_audio: [{ audioBase64: string; mimeType: string }, string];
+  save_download: [{ filename: string; content: string }, string];
   /** Modèles GGUF présents sur le disque (moteur llama.cpp local). */
   local_list_models: [Record<string, never>, LocalModel[]];
   local_import_model: [{ path: string }, LocalModel[]];

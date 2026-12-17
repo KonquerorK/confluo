@@ -28,7 +28,10 @@ function TestBadge({ result }: { result: ProviderTestResult | "pending" | undefi
   if (!result) return null;
   if (result === "pending") return <Loader2 className="size-3.5 animate-spin text-muted" />;
   return result.ok ? (
-    <span className="flex items-center gap-1 text-[0.78rem] text-ok">
+    <span
+      className="flex items-center gap-1 text-[0.78rem] text-ok"
+      title={result.models?.length ? result.models.join("\n") : undefined}
+    >
       <CheckCircle2 className="size-3.5" />
       {t("providers.testOk", { count: result.modelCount ?? 0 })}
     </span>

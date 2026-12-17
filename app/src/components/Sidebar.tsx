@@ -70,7 +70,7 @@ function Item({
   const exportAs = async (format: "markdown" | "json") => {
     const text = await api.exportConversation(c.id, format);
     const ext = format === "json" ? "json" : "md";
-    downloadText(`${safeFilename(c.title)}.${ext}`, text, format === "json" ? "application/json" : "text/markdown");
+    await downloadText(`${safeFilename(c.title)}.${ext}`, text, format === "json" ? "application/json" : "text/markdown");
   };
 
   return (

@@ -14,6 +14,18 @@ describe("rendu Markdown", () => {
     expect(getByRole("button", { name: "Copier" })).toBeInTheDocument();
   });
 
+  it("propose un téléchargement nommé avec la bonne extension", () => {
+    const { getByRole } = render(<Markdown text={"```python\nprint('bonjour')\n```"} />);
+    const btn = getByRole("button", { name: "Télécharger script.py" });
+    expect(btn).toHaveTextContent("Télécharger");
+    expect(btn.textContent).not.toContain("code.download");
+  });
+
+  it("respecte un nom de fichier explicite dans le bloc", () => {
+    const { getByRole } = render(<Markdown text={'```ts title="src/app.ts"\nconst a = 1;\n```'} />);
+    expect(getByRole("button", { name: "Télécharger app.ts" })).toBeInTheDocument();
+  });
+
   it("rend les mathématiques avec KaTeX", () => {
     const { container } = render(<Markdown text={"Inline $a^2$ et bloc :\n\n$$\\int_0^1 x\\,dx$$"} />);
     expect(container.querySelectorAll(".katex").length).toBeGreaterThanOrEqual(2);

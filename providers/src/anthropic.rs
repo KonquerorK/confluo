@@ -44,6 +44,12 @@ impl Anthropic {
         if !headers.contains_key("anthropic-version") {
             headers.insert("anthropic-version", HeaderValue::from_static(API_VERSION));
         }
+        if !headers.contains_key(reqwest::header::ACCEPT) {
+            headers.insert(
+                reqwest::header::ACCEPT,
+                HeaderValue::from_static("application/json, text/event-stream"),
+            );
+        }
         let key = api_key.filter(|k| !k.is_empty());
         if let Some(k) = &key {
             headers.insert("x-api-key", http::sensitive(k.expose())?);
@@ -475,6 +481,19 @@ impl Provider for Anthropic {
 
     async fn chat_stream(&self, req: ChatRequest) -> Result<ChatStream, ProviderError> {
         let resp = self.post_messages(&build_body(&req, true)).await?;
+        let content_type = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.to_ascii_lowercase())
+            .unwrap_or_default();
+        if content_type.contains("application/json") && !content_type.contains("event-stream") {
+            let v: Value = resp.json().await.map_err(http::map_reqwest)?;
+            let parsed = parse_response(&v)?;
+            return Ok(crate::stream::chunks_stream(
+                crate::stream::response_chunks(parsed),
+            ));
+        }
         Ok(drive(
             sse_events(lines(resp.bytes_stream())),
             Decoder::default(),

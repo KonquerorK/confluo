@@ -72,19 +72,38 @@ function CopyButton({ text }: { text: string }) {
 
 function DownloadButton({ filename, text }: { filename: string; text: string }) {
   const { t } = useTranslation();
+  const [state, setState] = useState<"idle" | "done" | "error">("idle");
+  const save = () => {
+    void downloadText(filename, text, mimeFor(filename))
+      .then((path) => {
+        if (!path) return;
+        setState("done");
+        setTimeout(() => setState("idle"), 1800);
+      })
+      .catch(() => {
+        setState("error");
+        setTimeout(() => setState("idle"), 2500);
+      });
+  };
   return (
     <button
       type="button"
-      onClick={() => downloadText(filename, text, mimeFor(filename))}
-      className="cf-press flex items-center gap-1 rounded px-1.5 py-0.5 text-[0.75rem] text-muted hover:bg-hover hover:text-fg [&_svg]:size-3.5"
+      onClick={save}
+      className={cn(
+        "cf-press flex items-center gap-1 rounded px-1.5 py-0.5 text-[0.75rem] hover:bg-hover hover:text-fg [&_svg]:size-3.5",
+        state === "done" ? "text-ok" : state === "error" ? "text-danger" : "text-muted",
+      )}
       aria-label={t("code.downloadAs", { name: filename })}
       title={t("code.downloadAs", { name: filename })}
     >
-      <Download />
-      {t("code.download")}
+      {state === "done" ? <Check /> : <Download />}
+      {state === "done" ? t("code.downloaded") : t("code.download")}
     </button>
   );
 }
+
+/** Langages de script : nom par défaut « script.<ext> » pour un bloc sans nom. */
+const SCRIPT_LANGS = new Set(["python", "py", "bash", "sh", "shell", "zsh", "powershell", "ps1", "ruby", "rb", "php", "r", "perl", "lua"]);
 
 function CodeBlock({
   lang,
@@ -100,7 +119,7 @@ function CodeBlock({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const filename = codeFilename(lang, meta, raw);
+  const filename = codeFilename(lang, meta, raw, lang && SCRIPT_LANGS.has(lang.toLowerCase()) ? "script" : "code");
   const named = Boolean(meta) || /^(?:\/\/|#|--|;|\/\*|<!--)\s*(?:file|fichier|path)/i.test(raw);
   const lines = raw.length === 0 ? 0 : raw.split("\n").length;
   return (

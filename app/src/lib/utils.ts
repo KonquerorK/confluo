@@ -1,13 +1,23 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { isTauri } from "./api";
 import type { ContentBlock } from "./contract";
 
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
 }
 
-/** Téléchargement local d'un texte (export) sans réseau. */
-export function downloadText(filename: string, text: string, mime: string): void {
+/**
+ * Téléchargement d'un texte (bloc de code, réponse, export) sans réseau.
+ * Dans l'application Tauri, le fichier est écrit dans Téléchargements avec le
+ * nom proposé (l'attribut `download` n'est pas fiable dans WebView2) ; dans un
+ * navigateur, on passe par un lien Blob. Renvoie le chemin écrit ou null.
+ */
+export async function downloadText(filename: string, text: string, mime: string): Promise<string | null> {
+  if (isTauri()) {
+    const { api } = await import("./api");
+    return api.saveDownload(filename, text);
+  }
   const blob = new Blob([text], { type: `${mime};charset=utf-8` });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -17,6 +27,7 @@ export function downloadText(filename: string, text: string, mime: string): void
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return filename;
 }
 
 /** Nom de fichier sûr à partir d'un titre. */

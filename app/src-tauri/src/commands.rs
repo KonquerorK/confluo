@@ -580,3 +580,42 @@ pub async fn local_load_model(state: S<'_>, id: String) -> CmdResult<Vec<LocalMo
     state.ensure_local_model(&format!("local/{id}")).await?;
     Ok(state.local.views().await)
 }
+
+/// Enregistre un fichier texte dans le dossier Téléchargements de
+/// l'utilisateur (téléchargement fiable dans la webview, sans dialogue) et
+/// renvoie le chemin écrit. Un suffixe ` (n)` évite d'écraser un fichier existant.
+#[tauri::command]
+pub async fn save_download(filename: String, content: String) -> CmdResult<String> {
+    let raw = filename.trim();
+    if raw.is_empty() || raw.len() > 200 || raw.contains(['/', '\\', ':', '\0']) {
+        return Err(CmdError::invalid("nom de fichier invalide"));
+    }
+    let home = home()?;
+    let dir = home.join("Downloads");
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| CmdError::new("io", format!("dossier Téléchargements inaccessible : {e}")))?;
+    let path = std::path::Path::new(raw);
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("fichier");
+    let ext = path.extension().and_then(|s| s.to_str());
+    let mut target = dir.join(raw);
+    let mut n = 1u32;
+    while tokio::fs::try_exists(&target).await.unwrap_or(false) {
+        let name = match ext {
+            Some(e) => format!("{stem} ({n}).{e}"),
+            None => format!("{stem} ({n})"),
+        };
+        target = dir.join(name);
+        n += 1;
+        if n > 999 {
+            return Err(CmdError::new("io", "trop de fichiers de même nom"));
+        }
+    }
+    tokio::fs::write(&target, content.as_bytes())
+        .await
+        .map_err(|e| CmdError::new("io", format!("écriture impossible : {e}")))?;
+    Ok(target.display().to_string())
+}

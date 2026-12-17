@@ -352,7 +352,8 @@ const impl: Impl = {
     if (id === "ollama") {
       return { ok: false, error: { code: "network", message: "Ollama ne répond pas (simulé)" } };
     }
-    return { ok: true, modelCount: (MODELS[id] ?? []).length };
+    const list = MODELS[id] ?? [];
+    return { ok: true, modelCount: list.length, models: list.slice(0, 50).map((m) => m.id) };
   },
   list_conversations: ({ query }) => {
     const q = query?.trim().toLowerCase();
@@ -760,6 +761,7 @@ const impl: Impl = {
     if (!audioBase64) throw { code: "invalid_request", message: "enregistrement vide" };
     return "Transcription simulée de votre dictée.";
   },
+  save_download: ({ filename }) => `C:\\Users\\demo\\Downloads\\${filename}`,
   local_list_models: () => structuredClone(state.locals),
   local_scan_models: () => structuredClone(state.locals),
   local_import_model: ({ path }) => {

@@ -10,7 +10,7 @@
 use std::collections::VecDeque;
 
 use bytes::Bytes;
-use confluo_core::{ChatChunk, ChatStream, ProviderError};
+use confluo_core::{ChatChunk, ChatResponse, ChatStream, ContentBlock, ProviderError};
 use futures::stream::{self, BoxStream};
 use futures::{Stream, StreamExt};
 
@@ -227,6 +227,45 @@ where
             }
         }
     }))
+}
+
+/// Convertit une réponse non streamée en la même séquence de chunks qu'un flux
+/// (utilisé quand un serveur répond en JSON complet malgré `stream: true`).
+pub fn response_chunks(resp: ChatResponse) -> Vec<ChatChunk> {
+    let mut out = Vec::new();
+    let mut tool_index = 0u32;
+    for b in resp.message.content {
+        match b {
+            ContentBlock::Text { text } if !text.is_empty() => {
+                out.push(ChatChunk::TextDelta { text })
+            }
+            ContentBlock::Thinking { text, .. } if !text.is_empty() => {
+                out.push(ChatChunk::ThinkingDelta { text })
+            }
+            ContentBlock::ToolUse { id, name, input } => {
+                out.push(ChatChunk::ToolCallDelta {
+                    index: tool_index,
+                    id: Some(id),
+                    name: Some(name),
+                    arguments_delta: input.to_string(),
+                });
+                tool_index += 1;
+            }
+            _ => {}
+        }
+    }
+    if let Some(usage) = resp.usage {
+        out.push(ChatChunk::Usage { usage });
+    }
+    out.push(ChatChunk::Finish {
+        reason: resp.finish_reason,
+    });
+    out
+}
+
+/// Flux immédiat à partir de chunks déjà connus.
+pub fn chunks_stream(chunks: Vec<ChatChunk>) -> ChatStream {
+    Box::pin(stream::iter(chunks.into_iter().map(Ok)))
 }
 
 #[cfg(test)]

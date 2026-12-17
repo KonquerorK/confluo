@@ -329,7 +329,7 @@ export const MessageItem = memo(function MessageItem({
               size="icon-sm"
               variant="ghost"
               onClick={() =>
-                downloadText(
+                void downloadText(
                   `${safeFilename(`reponse-${node.createdAt.slice(0, 16).replace(/[:T]/g, "-")}`)}.md`,
                   text,
                   "text/markdown;charset=utf-8",

@@ -162,6 +162,7 @@ pub fn run() {
             commands::mcp_import_config,
             commands::mcp_refresh,
             commands::transcribe_audio,
+            commands::save_download,
         ])
         .build(tauri::generate_context!());
 

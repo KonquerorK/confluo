@@ -95,7 +95,90 @@ impl ProviderConfig {
             .clone()
             .filter(|u| !u.trim().is_empty())
             .or_else(|| self.kind.default_base_url().map(str::to_string))
-            .map(|u| u.trim().trim_end_matches('/').to_string())
+            .map(|u| normalize_base_url(self.kind, &u))
+    }
+}
+
+/// Suffixes d'endpoint complets qu'un utilisateur peut coller à la place de
+/// l'URL de base : on les retire avant de reconstruire le chemin.
+const ENDPOINT_SUFFIXES: &[&str] = &[
+    "/chat/completions",
+    "/completions",
+    "/responses",
+    "/audio/transcriptions",
+    "/v1/messages",
+    "/messages",
+    "/embeddings",
+    "/models",
+];
+
+/// Hôtes dont l'API racine ne porte pas de préfixe `/v1`.
+const ROOT_API_HOSTS: &[&str] = &["api.perplexity.ai"];
+
+fn has_version_segment(url: &str) -> bool {
+    let last = url.rsplit('/').next().unwrap_or("");
+    let mut chars = last.chars();
+    matches!(chars.next(), Some('v')) && chars.next().is_some_and(|c| c.is_ascii_digit())
+}
+
+/// Normalise une URL de base selon le format de l'API :
+/// - OpenAI / OpenAI-compatible : un seul `/v1` (ajouté si l'URL ne porte que
+///   l'hôte, ou si l'hôte est le service d'inférence free-pi) ;
+/// - Anthropic : sans `/v1` final (l'adapter ajoute `v1/messages`) ;
+/// - Ollama : sans `/api` ni `/v1` (l'adapter ajoute `api/chat`).
+///
+/// Les suffixes d'endpoint collés par erreur sont retirés et les `/v1` doublés
+/// sont fusionnés.
+pub fn normalize_base_url(kind: ProviderKind, raw: &str) -> String {
+    let mut s = raw.trim().trim_end_matches('/').to_string();
+    loop {
+        let before = s.clone();
+        for suffix in ENDPOINT_SUFFIXES {
+            if s.ends_with(suffix) {
+                s.truncate(s.len() - suffix.len());
+                s = s.trim_end_matches('/').to_string();
+            }
+        }
+        if s == before {
+            break;
+        }
+    }
+    while s.ends_with("/v1/v1") {
+        s.truncate(s.len() - 3);
+    }
+    match kind {
+        ProviderKind::Anthropic => {
+            if s.ends_with("/v1") {
+                s.truncate(s.len() - 3);
+            }
+            s.trim_end_matches('/').to_string()
+        }
+        ProviderKind::OpenAi | ProviderKind::OpenAiCompatible => {
+            let lower = s.to_ascii_lowercase();
+            let after_scheme = lower
+                .split_once("://")
+                .map(|(_, rest)| rest)
+                .unwrap_or(&lower);
+            let root_host = ROOT_API_HOSTS.contains(&after_scheme);
+            // Services d'inférence free-pi et format OpenAI natif : /v1 requis.
+            if !has_version_segment(&s)
+                && !root_host
+                && (kind == ProviderKind::OpenAi || after_scheme.contains("freepi.ai"))
+            {
+                s.push_str("/v1");
+            }
+            s
+        }
+        ProviderKind::Ollama => {
+            while s.ends_with("/v1") || s.ends_with("/api") {
+                if s.ends_with("/v1") {
+                    s.truncate(s.len() - 3);
+                } else {
+                    s.truncate(s.len() - 4);
+                }
+            }
+            s.trim_end_matches('/').to_string()
+        }
     }
 }
 
@@ -147,5 +230,90 @@ mod tests {
         assert!(cfg.validate().is_err(), "base_url requise");
         cfg.base_url = Some("ftp://x".into());
         assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn base_urls_are_normalized_per_format() {
+        let openai = |u: &str| normalize_base_url(ProviderKind::OpenAiCompatible, u);
+        let anthropic = |u: &str| normalize_base_url(ProviderKind::Anthropic, u);
+        // Format OpenAI : un seul /v1, jamais de doublon.
+        assert_eq!(
+            openai("https://inference.freepi.ai/v1"),
+            "https://inference.freepi.ai/v1"
+        );
+        assert_eq!(
+            openai("https://inference.freepi.ai"),
+            "https://inference.freepi.ai/v1"
+        );
+        assert_eq!(
+            openai("https://inference.freepi.ai/v1/"),
+            "https://inference.freepi.ai/v1"
+        );
+        assert_eq!(
+            openai("https://inference.freepi.ai/v1/v1"),
+            "https://inference.freepi.ai/v1"
+        );
+        assert_eq!(
+            openai("https://inference.freepi.ai/v1/chat/completions"),
+            "https://inference.freepi.ai/v1"
+        );
+        assert_eq!(
+            openai("https://inference.freepi.ai/v1/v1"),
+            "https://inference.freepi.ai/v1"
+        );
+        assert_eq!(
+            openai("https://api.groq.com/openai/v1"),
+            "https://api.groq.com/openai/v1"
+        );
+        assert_eq!(
+            openai("https://api.perplexity.ai"),
+            "https://api.perplexity.ai"
+        );
+        assert_eq!(
+            openai("https://api.deepseek.com/v1"),
+            "https://api.deepseek.com/v1"
+        );
+        // OpenAI natif : le préfixe /v1 est toujours présent.
+        let native = |u: &str| normalize_base_url(ProviderKind::OpenAi, u);
+        assert_eq!(
+            native("https://api.openai.com"),
+            "https://api.openai.com/v1"
+        );
+        assert_eq!(
+            native("https://api.openai.com/v1"),
+            "https://api.openai.com/v1"
+        );
+        // Format Anthropic : sans /v1 ni /messages (l'adapter ajoute v1/messages).
+        assert_eq!(
+            anthropic("https://inference.freepi.ai"),
+            "https://inference.freepi.ai"
+        );
+        assert_eq!(
+            anthropic("https://inference.freepi.ai/v1"),
+            "https://inference.freepi.ai"
+        );
+        assert_eq!(
+            anthropic("https://inference.freepi.ai/v1/messages"),
+            "https://inference.freepi.ai"
+        );
+        assert_eq!(
+            anthropic("https://api.anthropic.com/"),
+            "https://api.anthropic.com"
+        );
+        // Ollama : sans /v1 ni /api.
+        assert_eq!(
+            normalize_base_url(ProviderKind::Ollama, "http://127.0.0.1:11434/v1"),
+            "http://127.0.0.1:11434"
+        );
+
+        // effective_base_url applique la normalisation.
+        let cfg: ProviderConfig = serde_json::from_str(
+            r#"{"id":"fp","kind":"openai_compatible","displayName":"free-pi","baseUrl":"https://inference.freepi.ai/"}"#,
+        )
+        .expect("parse");
+        assert_eq!(
+            cfg.effective_base_url().as_deref(),
+            Some("https://inference.freepi.ai/v1")
+        );
     }
 }

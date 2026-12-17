@@ -107,6 +107,7 @@ export const api = {
   mcpRefresh: () => call("mcp_refresh", none),
   transcribeAudio: (audioBase64: string, mimeType: string) =>
     call("transcribe_audio", { audioBase64, mimeType }),
+  saveDownload: (filename: string, content: string) => call("save_download", { filename, content }),
   localListModels: () => call("local_list_models", none),
   localImportModel: (path: string) => call("local_import_model", { path }),
   localScanModels: () => call("local_scan_models", none),

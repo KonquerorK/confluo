@@ -112,13 +112,26 @@ pub fn classify(status: u16, body: &str, retry_after: Option<Duration>) -> Provi
     }
 }
 
-/// Joint une URL de base et un chemin sans doubler les `/`.
+/// Joint une URL de base et un chemin sans doubler les `/` ni répéter le
+/// dernier segment (ex. base `…/v1` + chemin `v1/messages` → `…/v1/messages`).
 pub fn join(base: &str, path: &str) -> String {
-    format!(
-        "{}/{}",
-        base.trim_end_matches('/'),
-        path.trim_start_matches('/')
-    )
+    let b = base.trim().trim_end_matches('/');
+    let p = path.trim().trim_start_matches('/');
+    if p.is_empty() {
+        return b.to_string();
+    }
+    let last = b.rsplit('/').next().unwrap_or("");
+    let (first, rest) = match p.split_once('/') {
+        Some((f, r)) => (f, Some(r)),
+        None => (p, None),
+    };
+    if !last.is_empty() && last.eq_ignore_ascii_case(first) {
+        return match rest {
+            Some(r) => format!("{b}/{r}"),
+            None => b.to_string(),
+        };
+    }
+    format!("{b}/{p}")
 }
 
 #[cfg(test)]
@@ -157,5 +170,16 @@ mod tests {
     #[test]
     fn join_urls() {
         assert_eq!(join("http://a/v1/", "/models"), "http://a/v1/models");
+        // Pas de doublon quand le chemin répète le segment final de la base.
+        assert_eq!(join("http://a/v1", "v1/messages"), "http://a/v1/messages");
+        assert_eq!(
+            join("https://x/v1/", "v1/models?limit=1"),
+            "https://x/v1/models?limit=1"
+        );
+        assert_eq!(join("https://x/v1", "v1"), "https://x/v1");
+        assert_eq!(
+            join("https://x", "chat/completions"),
+            "https://x/chat/completions"
+        );
     }
 }

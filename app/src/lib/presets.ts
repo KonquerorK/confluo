@@ -23,6 +23,7 @@ export const PRESETS: ProviderPreset[] = [
   { key: "fireworks", kind: "openai_compatible", displayName: "Fireworks", baseUrl: "https://api.fireworks.ai/inference/v1", local: false, needsKey: true },
   { key: "perplexity", kind: "openai_compatible", displayName: "Perplexity", baseUrl: "https://api.perplexity.ai", local: false, needsKey: true },
   { key: "openrouter", kind: "openai_compatible", displayName: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", local: false, needsKey: true },
+  { key: "freepi", kind: "openai_compatible", displayName: "free-pi (inférence)", baseUrl: "https://inference.freepi.ai/v1", local: false, needsKey: true },
   { key: "lmstudio", kind: "openai_compatible", displayName: "LM Studio", baseUrl: "http://127.0.0.1:1234/v1", local: true, needsKey: false },
   { key: "llamacpp", kind: "openai_compatible", displayName: "llama.cpp server", baseUrl: "http://127.0.0.1:8080/v1", local: true, needsKey: false },
   { key: "custom", kind: "openai_compatible", displayName: "Personnalisé", baseUrl: "", local: false, needsKey: false },

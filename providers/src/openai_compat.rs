@@ -16,7 +16,9 @@ use serde_json::{Map, Value, json};
 
 use crate::capabilities;
 use crate::http;
-use crate::stream::{ChunkDecoder, SseEvent, drive, lines, sse_events};
+use crate::stream::{
+    ChunkDecoder, SseEvent, chunks_stream, drive, lines, response_chunks, sse_events,
+};
 
 /// Écarts de comportement entre serveurs « compatibles ».
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +102,10 @@ impl OpenAiCompat {
         let resp = self
             .client
             .post(self.url(path))
+            .header(
+                reqwest::header::ACCEPT,
+                "application/json, text/event-stream",
+            )
             .json(body)
             .send()
             .await
@@ -529,7 +535,32 @@ impl Provider for OpenAiCompat {
 
     async fn chat_stream(&self, req: ChatRequest) -> Result<ChatStream, ProviderError> {
         let body = build_body(&req, true, self.quirks);
-        let resp = self.post("chat/completions", &body).await?;
+        let resp = match self.post("chat/completions", &body).await {
+            Ok(r) => r,
+            // Certains serveurs refusent `stream_options` : un nouvel essai sans.
+            Err(ProviderError::BadRequest(_)) if self.quirks.include_usage_in_stream => {
+                let quirks = Quirks {
+                    include_usage_in_stream: false,
+                    ..self.quirks
+                };
+                self.post("chat/completions", &build_body(&req, true, quirks))
+                    .await?
+            }
+            Err(e) => return Err(e),
+        };
+        // Serveur qui ignore `stream: true` et répond en JSON complet : on
+        // rejoue la réponse sous forme de chunks pour un affichage uniforme.
+        let content_type = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.to_ascii_lowercase())
+            .unwrap_or_default();
+        if content_type.contains("application/json") && !content_type.contains("event-stream") {
+            let v: Value = resp.json().await.map_err(http::map_reqwest)?;
+            let parsed = parse_response(&v)?;
+            return Ok(chunks_stream(response_chunks(parsed)));
+        }
         Ok(drive(
             sse_events(lines(resp.bytes_stream())),
             Decoder::default(),
