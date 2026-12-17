@@ -378,6 +378,7 @@ async fn providers(store: &Store, secrets: &dyn SecretStore, cmd: ProvidersCmd) 
                 headers: Default::default(),
                 enabled: true,
                 local: local || kind == ProviderKind::Ollama,
+                models: Vec::new(),
             };
             cfg.validate()?;
             if api_key_stdin {

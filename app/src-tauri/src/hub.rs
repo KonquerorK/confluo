@@ -1,0 +1,385 @@
+//! Import de modèles GGUF depuis Hugging Face, via Ollama.
+//!
+//! Ollama sait tirer directement un dépôt GGUF du Hub : `hf.co/<user>/<repo>:<quant>`.
+//! Confluo interroge l'API publique du Hub pour chercher les dépôts et lister
+//! les fichiers `.gguf` (taille, quantification), puis pilote `POST /api/pull`
+//! de la source Ollama en relayant la progression (NDJSON) au frontend.
+
+use std::collections::BTreeMap;
+
+use confluo_providers::http;
+use futures::StreamExt;
+use reqwest::header::HeaderMap;
+use serde::Serialize;
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+
+use crate::error::{CmdError, CmdResult};
+
+const HUB: &str = "https://huggingface.co";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HfRepo {
+    pub id: String,
+    pub downloads: u64,
+    pub likes: u64,
+    pub updated: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GgufFile {
+    /// Chemin du (premier) fichier dans le dépôt.
+    pub path: String,
+    /// Taille totale (somme des parties pour un GGUF découpé).
+    pub size: u64,
+    pub quant: Option<String>,
+    /// Nom à tirer avec Ollama (`hf.co/<repo>:<quant>`).
+    pub ollama_name: String,
+}
+
+/// Ligne de progression d'un pull Ollama.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullProgress {
+    pub pull_id: String,
+    pub status: String,
+    pub total: Option<u64>,
+    pub completed: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullDone {
+    pub pull_id: String,
+    pub name: String,
+    pub error: Option<CmdError>,
+}
+
+fn valid_part(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 96
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && !s.starts_with('.')
+}
+
+/// Normalise une saisie en `user/repo` : accepte `user/repo`, une URL du Hub
+/// (`https://huggingface.co/user/repo/...`) ou un nom Ollama (`hf.co/user/repo:Q4_K_M`).
+pub fn parse_repo(input: &str) -> Option<String> {
+    let s = input.trim();
+    let s = s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"))
+        .unwrap_or(s);
+    let s = s
+        .strip_prefix("huggingface.co/")
+        .or_else(|| s.strip_prefix("hf.co/"))
+        .or_else(|| s.strip_prefix("www.huggingface.co/"))
+        .unwrap_or(s);
+    let mut parts = s.split('/');
+    let user = parts.next()?;
+    let repo = parts.next()?.split(':').next()?;
+    (valid_part(user) && valid_part(repo)).then(|| format!("{user}/{repo}"))
+}
+
+/// Quantification déduite du nom de fichier (`…-Q4_K_M.gguf` → `Q4_K_M`).
+pub fn quant_of(file: &str) -> Option<String> {
+    let name = file.rsplit('/').next().unwrap_or(file);
+    let stem = name
+        .strip_suffix(".gguf")
+        .or_else(|| name.strip_suffix(".GGUF"))?;
+    stem.split(['-', '.'])
+        .rev()
+        .map(str::to_ascii_uppercase)
+        .find(|t| is_quant(t))
+}
+
+fn is_quant(t: &str) -> bool {
+    if matches!(t, "F16" | "BF16" | "F32" | "FP16") {
+        return true;
+    }
+    let rest = t.strip_prefix('I').unwrap_or(t);
+    let Some(rest) = rest.strip_prefix('Q') else {
+        return false;
+    };
+    let mut chars = rest.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_digit())
+        && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Partie d'un GGUF découpé (`-00002-of-00003`) autre que la première.
+fn is_extra_part(path: &str) -> bool {
+    let stem = path.trim_end_matches(".gguf");
+    let Some((left, total)) = stem.rsplit_once("-of-") else {
+        return false;
+    };
+    let index = left.rsplit('-').next().unwrap_or_default();
+    total.chars().all(|c| c.is_ascii_digit())
+        && index.chars().all(|c| c.is_ascii_digit())
+        && index.trim_start_matches('0') != "1"
+}
+
+/// Analyse la réponse `GET /api/models/<repo>/tree/main?recursive=true`.
+pub fn gguf_files(repo: &str, tree: &Value) -> Vec<GgufFile> {
+    let mut by_quant: BTreeMap<String, GgufFile> = BTreeMap::new();
+    for entry in tree.as_array().into_iter().flatten() {
+        if entry["type"] != "file" {
+            continue;
+        }
+        let Some(path) = entry["path"].as_str() else {
+            continue;
+        };
+        let lower = path.to_ascii_lowercase();
+        // Projecteurs multimodaux : tirés automatiquement par Ollama, pas sélectionnables.
+        if !lower.ends_with(".gguf") || lower.contains("mmproj") {
+            continue;
+        }
+        let size = entry["lfs"]["size"]
+            .as_u64()
+            .or_else(|| entry["size"].as_u64())
+            .unwrap_or(0);
+        let quant = quant_of(path);
+        let key = quant.clone().unwrap_or_else(|| path.to_string());
+        let item = by_quant.entry(key).or_insert_with(|| GgufFile {
+            path: path.to_string(),
+            size: 0,
+            ollama_name: match &quant {
+                Some(q) => format!("hf.co/{repo}:{q}"),
+                None => format!("hf.co/{repo}"),
+            },
+            quant,
+        });
+        item.size += size;
+        if !is_extra_part(path) && is_extra_part(&item.path) {
+            item.path = path.to_string();
+        }
+    }
+    let mut out: Vec<GgufFile> = by_quant.into_values().collect();
+    out.sort_by_key(|f| f.size);
+    out
+}
+
+pub fn parse_search(v: &Value) -> Vec<HfRepo> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let id = m["id"].as_str().or_else(|| m["modelId"].as_str())?;
+            parse_repo(id)?;
+            Some(HfRepo {
+                id: id.to_string(),
+                downloads: m["downloads"].as_u64().unwrap_or(0),
+                likes: m["likes"].as_u64().unwrap_or(0),
+                updated: m["lastModified"].as_str().map(str::to_string),
+            })
+        })
+        .collect()
+}
+
+/// Encodage d'URL minimal (RFC 3986, caractères non réservés conservés).
+fn encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn client() -> CmdResult<reqwest::Client> {
+    Ok(http::client(HeaderMap::new())?)
+}
+
+async fn get_json(url: &str) -> CmdResult<Value> {
+    let resp = client()?.get(url).send().await.map_err(http::map_reqwest)?;
+    let resp = http::check(resp).await?;
+    resp.json::<Value>()
+        .await
+        .map_err(|e| CmdError::new("upstream", format!("réponse du Hub illisible : {e}")))
+}
+
+pub async fn search(query: &str) -> CmdResult<Vec<HfRepo>> {
+    let q = query.trim();
+    if q.is_empty() {
+        return Ok(Vec::new());
+    }
+    if let Some(repo) = parse_repo(q).filter(|_| q.contains('/')) {
+        // Saisie directe d'un dépôt : on le renvoie tel quel (validé par `files`).
+        return Ok(vec![HfRepo {
+            id: repo,
+            downloads: 0,
+            likes: 0,
+            updated: None,
+        }]);
+    }
+    let url = format!(
+        "{HUB}/api/models?search={}&filter=gguf&sort=downloads&direction=-1&limit=20",
+        encode(q)
+    );
+    Ok(parse_search(&get_json(&url).await?))
+}
+
+pub async fn files(repo: &str) -> CmdResult<Vec<GgufFile>> {
+    let repo = parse_repo(repo)
+        .ok_or_else(|| CmdError::invalid("dépôt invalide (attendu : utilisateur/dépôt)"))?;
+    let url = format!("{HUB}/api/models/{repo}/tree/main?recursive=true");
+    Ok(gguf_files(&repo, &get_json(&url).await?))
+}
+
+/// Interprète une ligne NDJSON de `/api/pull`.
+pub fn parse_pull_line(pull_id: &str, line: &str) -> Option<Result<PullProgress, CmdError>> {
+    let v: Value = serde_json::from_str(line.trim()).ok()?;
+    if let Some(e) = v["error"].as_str() {
+        return Some(Err(CmdError::new("upstream", e.to_string())));
+    }
+    Some(Ok(PullProgress {
+        pull_id: pull_id.to_string(),
+        status: v["status"].as_str().unwrap_or_default().to_string(),
+        total: v["total"].as_u64(),
+        completed: v["completed"].as_u64(),
+    }))
+}
+
+/// Tire `name` sur l'instance Ollama `base_url` ; `on_progress` reçoit chaque étape.
+pub async fn pull(
+    base_url: &str,
+    name: &str,
+    pull_id: &str,
+    cancel: CancellationToken,
+    on_progress: impl Fn(PullProgress),
+) -> CmdResult<()> {
+    if !name.starts_with("hf.co/") || parse_repo(name).is_none() {
+        return Err(CmdError::invalid("nom de modèle Hugging Face invalide"));
+    }
+    // Pas de délai de lecture : un gros fichier peut rester longtemps sur une étape.
+    let client = reqwest::Client::builder()
+        .connect_timeout(http::CONNECT_TIMEOUT)
+        .user_agent(http::user_agent())
+        .build()
+        .map_err(http::map_reqwest)?;
+    let resp = client
+        .post(http::join(base_url, "/api/pull"))
+        .json(&json!({ "model": name, "stream": true }))
+        .send()
+        .await
+        .map_err(http::map_reqwest)?;
+    let resp = http::check(resp).await?;
+    let mut stream = resp.bytes_stream();
+    let mut buf: Vec<u8> = Vec::new();
+    let mut success = false;
+    loop {
+        let chunk = tokio::select! {
+            _ = cancel.cancelled() => return Err(CmdError::new("cancelled", "téléchargement annulé")),
+            c = stream.next() => c,
+        };
+        let Some(chunk) = chunk else { break };
+        buf.extend_from_slice(&chunk.map_err(http::map_reqwest)?);
+        while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = buf.drain(..=pos).collect();
+            let line = String::from_utf8_lossy(&line);
+            match parse_pull_line(pull_id, &line) {
+                Some(Ok(p)) => {
+                    success |= p.status == "success";
+                    on_progress(p);
+                }
+                Some(Err(e)) => return Err(e),
+                None => {}
+            }
+        }
+    }
+    if success {
+        Ok(())
+    } else {
+        Err(CmdError::new(
+            "upstream",
+            "le téléchargement s'est interrompu",
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repo_inputs_are_normalised() {
+        assert_eq!(
+            parse_repo("bartowski/Llama-3.2-3B-Instruct-GGUF").as_deref(),
+            Some("bartowski/Llama-3.2-3B-Instruct-GGUF")
+        );
+        assert_eq!(
+            parse_repo("https://huggingface.co/unsloth/Qwen3-8B-GGUF/tree/main").as_deref(),
+            Some("unsloth/Qwen3-8B-GGUF")
+        );
+        assert_eq!(parse_repo("hf.co/a/b:Q4_K_M").as_deref(), Some("a/b"));
+        assert_eq!(parse_repo("../etc/passwd"), None);
+        assert_eq!(parse_repo("a/b?x=1"), None);
+        assert_eq!(parse_repo("seul"), None);
+    }
+
+    #[test]
+    fn quant_detection() {
+        assert_eq!(
+            quant_of("Llama-3.2-3B-Instruct-Q4_K_M.gguf").as_deref(),
+            Some("Q4_K_M")
+        );
+        assert_eq!(quant_of("model.IQ3_XS.gguf").as_deref(), Some("IQ3_XS"));
+        assert_eq!(quant_of("ggml-model-f16.gguf").as_deref(), Some("F16"));
+        assert_eq!(
+            quant_of("x/Qwen3-8B-Q8_0-00001-of-00002.gguf").as_deref(),
+            Some("Q8_0")
+        );
+        assert_eq!(quant_of("readme.md"), None);
+        assert_eq!(quant_of("weights.gguf"), None);
+    }
+
+    #[test]
+    fn tree_lists_gguf_by_quant() {
+        let tree = json!([
+            {"type": "file", "path": "README.md", "size": 10},
+            {"type": "file", "path": "m-Q8_0-00002-of-00002.gguf", "size": 5, "lfs": {"size": 500}},
+            {"type": "file", "path": "m-Q8_0-00001-of-00002.gguf", "size": 5, "lfs": {"size": 700}},
+            {"type": "file", "path": "m-Q4_K_M.gguf", "size": 5, "lfs": {"size": 400}},
+            {"type": "file", "path": "mmproj-m-f16.gguf", "size": 5, "lfs": {"size": 90}},
+            {"type": "directory", "path": "sub"}
+        ]);
+        let files = gguf_files("u/m", &tree);
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].quant.as_deref(), Some("Q4_K_M"));
+        assert_eq!(files[0].ollama_name, "hf.co/u/m:Q4_K_M");
+        assert_eq!(files[1].size, 1200);
+        assert_eq!(files[1].path, "m-Q8_0-00001-of-00002.gguf");
+    }
+
+    #[test]
+    fn pull_lines() {
+        let p = parse_pull_line(
+            "p1",
+            r#"{"status":"pulling abc","digest":"sha","total":100,"completed":40}"#,
+        )
+        .and_then(Result::ok);
+        assert_eq!(
+            p.map(|p| (p.total, p.completed)),
+            Some((Some(100), Some(40)))
+        );
+        assert!(matches!(
+            parse_pull_line("p1", r#"{"error":"not found"}"#),
+            Some(Err(_))
+        ));
+        assert!(parse_pull_line("p1", "").is_none());
+    }
+
+    #[test]
+    fn search_parsing_and_encoding() {
+        let v = json!([{"id": "u/m-GGUF", "downloads": 3, "likes": 1}, {"id": "bad id"}]);
+        let r = parse_search(&v);
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].downloads, 3);
+        assert_eq!(encode("qwen 3/é"), "qwen%203%2F%C3%A9");
+    }
+}

@@ -122,6 +122,59 @@ pub struct SamplingParams {
     pub seed: Option<u64>,
 }
 
+/// Effort de raisonnement demandé aux modèles compatibles. Chaque adapter le
+/// traduit : `reasoning_effort` (OpenAI), budget `thinking` (Anthropic),
+/// `think` (Ollama). `None` dans la requête = comportement par défaut du modèle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReasoningEffort {
+    Low,
+    Medium,
+    High,
+    Max,
+}
+
+impl ReasoningEffort {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Max => "max",
+        }
+    }
+
+    /// Accepte aussi les synonymes courants des API (`minimal`, `xhigh`).
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "minimal" | "low" => Some(Self::Low),
+            "medium" => Some(Self::Medium),
+            "high" => Some(Self::High),
+            "max" | "xhigh" => Some(Self::Max),
+            _ => None,
+        }
+    }
+
+    /// Niveau pour les API à trois niveaux (`low|medium|high`) : `Max` → `high`.
+    pub fn three_level(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High | Self::Max => "high",
+        }
+    }
+
+    /// Budget de jetons de réflexion (API à budget, ex. Anthropic).
+    pub fn thinking_budget(self) -> u32 {
+        match self {
+            Self::Low => 2_048,
+            Self::Medium => 8_192,
+            Self::High => 16_384,
+            Self::Max => 32_768,
+        }
+    }
+}
+
 /// Requête de chat au format interne.
 ///
 /// `model` est l'identifiant **propre au provider** (sans préfixe `source/`) :
@@ -142,6 +195,9 @@ pub struct ChatRequest {
     /// aux providers qui le supportent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub response_format: Option<Value>,
+    /// Effort de raisonnement (ignoré par les modèles qui ne raisonnent pas).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<ReasoningEffort>,
 }
 
 #[cfg(test)]
@@ -170,5 +226,19 @@ mod tests {
         let back: Message = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(back, m);
         assert_eq!(back.text_content(), "salut");
+    }
+
+    #[test]
+    fn reasoning_effort_parse_and_map() {
+        assert_eq!(ReasoningEffort::parse("XHIGH"), Some(ReasoningEffort::Max));
+        assert_eq!(
+            ReasoningEffort::parse("minimal"),
+            Some(ReasoningEffort::Low)
+        );
+        assert_eq!(ReasoningEffort::parse("turbo"), None);
+        assert_eq!(ReasoningEffort::Max.three_level(), "high");
+        assert!(ReasoningEffort::Max.thinking_budget() > ReasoningEffort::High.thinking_budget());
+        let json = serde_json::to_string(&ReasoningEffort::Medium).expect("serialize");
+        assert_eq!(json, r#""medium""#);
     }
 }

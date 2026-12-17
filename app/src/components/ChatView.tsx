@@ -1,9 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { PanelLeft, ShieldCheck } from "lucide-react";
+import { ArrowDown, PanelLeft, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, toAppError } from "@/lib/api";
-import type { ConversationDetail, MessageNode, ModelEntry } from "@/lib/contract";
+import type { ContentBlock, ConversationDetail, MessageNode, ModelEntry, ReasoningEffort } from "@/lib/contract";
 import { keys, useConversation, useModels, useSettings } from "@/lib/queries";
 import { useUi, type StreamState } from "@/lib/store";
 import { formatPercent } from "@/lib/context";
@@ -11,6 +11,7 @@ import { buildIndex, defaultLeaf, pathTo, siblingPosition, switchSibling } from 
 import { cn } from "@/lib/utils";
 import { Composer } from "./Composer";
 import { ContextPanel, ContextRing, useContextUsage } from "./ContextPanel";
+import { EffortPicker } from "./EffortPicker";
 import { Logo } from "./Logo";
 import { MessageItem } from "./MessageItem";
 import { isLocal, ModelPicker } from "./ModelPicker";
@@ -64,7 +65,10 @@ export function ChatView() {
   const conv = useConversation(activeId);
   const [error, setError] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
   const stick = useRef(true);
+  const [atBottom, setAtBottom] = useState(true);
+  const [effort, setEffort] = useState<ReasoningEffort | null>(null);
 
   const privacy = settings.data?.privacyMode ?? false;
   const modelList = useMemo(() => models.data ?? [], [models.data]);
@@ -96,7 +100,11 @@ export function ChatView() {
   // Auto-scroll : suit le flux sauf si l'utilisateur a remonté.
   const onScroll = () => {
     const el = scroller.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    if (!el) return;
+    const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stick.current = gap < 48;
+    // Bouton « revenir en bas » au-delà d'un demi-écran.
+    setAtBottom(gap < Math.max(160, el.clientHeight / 2));
   };
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -104,8 +112,15 @@ export function ChatView() {
   }, [path]);
   useEffect(() => {
     stick.current = true;
+    setAtBottom(true);
     setError(null);
   }, [activeId]);
+  const toBottom = () => {
+    const el = scroller.current;
+    if (!el) return;
+    stick.current = true;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  };
 
   const stop = useCallback(() => {
     if (streamingNode) void api.stopGeneration(streamingNode.id);
@@ -121,7 +136,10 @@ export function ChatView() {
     return () => window.removeEventListener("keydown", onKey);
   }, [busy, stop]);
 
-  const send = async (text: string, parentId?: string | null) => {
+  const reasoning = modelEntry?.capabilities.reasoning ?? false;
+  const effortArg = reasoning ? effort : null;
+
+  const send = async (text: string, attachments: ContentBlock[] = [], parentId?: string | null) => {
     if (!model) return;
     setError(null);
     stick.current = true;
@@ -138,7 +156,14 @@ export function ChatView() {
         setActive(convId);
       }
       const parent = parentId !== undefined ? parentId : (path[path.length - 1]?.id ?? null);
-      const res = await api.sendMessage({ conversationId: convId, parentId: parent, text, model });
+      const res = await api.sendMessage({
+        conversationId: convId,
+        parentId: parent,
+        text,
+        attachments: attachments.length ? attachments : null,
+        model,
+        effort: effortArg,
+      });
       beginStream(res.assistantMessage.id, convId);
       qc.setQueryData<ConversationDetail>(keys.conversation(convId), (d) =>
         appendToCache(d, [res.userMessage, res.assistantMessage], res.assistantMessage.id),
@@ -153,7 +178,12 @@ export function ChatView() {
     if (!activeId || !model || !assistant.parentId) return;
     setError(null);
     try {
-      const res = await api.regenerate({ conversationId: activeId, userMessageId: assistant.parentId, model });
+      const res = await api.regenerate({
+        conversationId: activeId,
+        userMessageId: assistant.parentId,
+        model,
+        effort: effortArg,
+      });
       beginStream(res.assistantMessage.id, activeId);
       qc.setQueryData<ConversationDetail>(keys.conversation(activeId), (d) =>
         appendToCache(d, [res.assistantMessage], res.assistantMessage.id),
@@ -187,7 +217,7 @@ export function ChatView() {
 
   return (
     <div className="flex min-w-0 flex-1">
-    <main className="flex min-w-0 flex-1 flex-col bg-bg">
+    <main ref={mainRef} className="relative flex min-w-0 flex-1 flex-col bg-bg">
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
         <Button size="icon" variant="ghost" onClick={toggleSidebar} aria-label={t("chat.toggleSidebar")}>
           <PanelLeft />
@@ -219,7 +249,8 @@ export function ChatView() {
         )}
       </header>
 
-      <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
+      <div className="relative min-h-0 flex-1">
+      <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto">
         {noModels ? (
           <Onboarding />
         ) : path.length === 0 ? (
@@ -247,12 +278,25 @@ export function ChatView() {
                   onPrev={() => void switchTo(n.id, -1)}
                   onNext={() => void switchTo(n.id, 1)}
                   onRegenerate={n.role === "assistant" ? () => void regenerate(n) : undefined}
-                  onEdit={n.role === "user" ? (text) => void send(text, n.parentId) : undefined}
+                  onEdit={n.role === "user" ? (text, files) => void send(text, files, n.parentId) : undefined}
                 />
               );
             })}
           </div>
         )}
+      </div>
+      {!atBottom && path.length > 0 ? (
+        <button
+          type="button"
+          onClick={toBottom}
+          aria-label={t("chat.toBottom")}
+          title={t("chat.toBottom")}
+          className="cf-enter absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border-strong bg-surface-2/95 px-3 py-1.5 text-[0.78rem] text-muted shadow-lg backdrop-blur hover:text-fg"
+        >
+          <ArrowDown className="size-3.5" />
+          {busy ? t("chat.toBottomLive") : t("chat.toBottom")}
+        </button>
+      ) : null}
       </div>
 
       {noModels ? null : (
@@ -264,12 +308,15 @@ export function ChatView() {
           ) : null}
           <Composer
             key={activeId ?? "draft"}
-            onSend={(text) => void send(text)}
+            onSend={(text, files) => void send(text, files)}
             onStop={stop}
             streaming={busy}
             disabled={!model}
             sendOnEnter={settings.data?.sendOnEnter ?? true}
             modelSlot={picker}
+            toolsSlot={reasoning ? <EffortPicker value={effort} onChange={setEffort} /> : null}
+            dropTarget={mainRef}
+            supportsImages={modelEntry?.capabilities.vision ?? true}
           />
         </div>
       )}

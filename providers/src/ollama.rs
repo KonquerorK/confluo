@@ -192,6 +192,15 @@ pub fn build_body(req: &ChatRequest, stream: bool) -> Value {
             _ => {}
         }
     }
+    // `think` : niveau texte pour gpt-oss, booléen pour les autres modèles à réflexion.
+    if let Some(e) = req.reasoning {
+        let think = if req.model.to_ascii_lowercase().contains("gpt-oss") {
+            Value::from(e.three_level())
+        } else {
+            Value::Bool(true)
+        };
+        body.insert("think".into(), think);
+    }
     Value::Object(body)
 }
 

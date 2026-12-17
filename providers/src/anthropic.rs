@@ -186,6 +186,24 @@ pub fn build_body(req: &ChatRequest, stream: bool) -> Value {
     if !p.stop.is_empty() {
         body.insert("stop_sequences".into(), json!(p.stop));
     }
+    // Réflexion étendue : budget selon l'effort ; `max_tokens` doit le dépasser
+    // et l'échantillonnage personnalisé est refusé dans ce mode.
+    if let Some(e) = req.reasoning {
+        let budget = e.thinking_budget();
+        body.insert(
+            "thinking".into(),
+            json!({"type": "enabled", "budget_tokens": budget}),
+        );
+        let max = req
+            .params
+            .max_tokens
+            .unwrap_or(DEFAULT_MAX_TOKENS)
+            .max(budget + DEFAULT_MAX_TOKENS);
+        body.insert("max_tokens".into(), json!(max));
+        for k in ["temperature", "top_p", "top_k"] {
+            body.remove(k);
+        }
+    }
     if stream {
         body.insert("stream".into(), Value::Bool(true));
     }

@@ -340,7 +340,11 @@
 
 /* Curseur de streaming */
 @keyframes confluo-blink { 50% { opacity: 0; } }
-.stream-caret::after {
+/* Curseur en ligne : à la fin du dernier paragraphe / élément de liste / ligne de code. */
+.stream-caret::after,
+.stream-caret-inline .prose-confluo > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
+.stream-caret-inline .prose-confluo > :is(ul, ol):last-child > li:last-child::after,
+.stream-caret-inline .prose-confluo > blockquote:last-child > :last-child::after {
   content: "";
   display: inline-block;
   width: 0.5em;
@@ -376,6 +380,8 @@
 [data-motion="on"] .cf-drawer[data-state="closed"] { animation: cf-slide-out-right var(--dur) ease-in; }
 [data-motion="on"] .cf-tab[data-state="active"] { animation: cf-fade-up var(--dur) var(--ease-out); }
 [data-motion="on"] .cf-enter { animation: cf-fade-up var(--dur-slow) var(--ease-out) both; }
+/* Pendant l'écriture, chaque nouveau bloc (paragraphe, liste, code, tableau) arrive en fondu. */
+[data-motion="on"] .stream-live .prose-confluo > * { animation: cf-fade-up 260ms var(--ease-out) both; }
 
 /* Retour tactile des éléments cliquables. */
 [data-motion="on"] .cf-press {

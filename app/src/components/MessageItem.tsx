@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Download,
   Pencil,
   RefreshCw,
   Wrench,
@@ -13,7 +14,11 @@ import {
 import { memo, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { ContentBlock, MessageNode } from "@/lib/contract";
-import { cn, copyText, formatDuration, textOf } from "@/lib/utils";
+import { splitUserContent } from "@/lib/attachments";
+import { hasOpenFence } from "@/lib/files";
+import { useSmoothText } from "@/lib/hooks";
+import { cn, copyText, downloadText, formatDuration, safeFilename, textOf } from "@/lib/utils";
+import { FileCard } from "./FileCard";
 import { Markdown } from "./Markdown";
 import { Button } from "./ui/button";
 
@@ -49,8 +54,22 @@ function Collapsible({
   );
 }
 
+/** Texte de réponse écrit progressivement pendant le flux. */
+function StreamingText({ text, streaming }: { text: string; streaming: boolean }) {
+  const shown = useSmoothText(text, streaming);
+  const writing = streaming || shown.length < text.length;
+  // Curseur en ligne, sauf si un bloc de code est en cours (il porte son propre curseur).
+  const inline = writing && !hasOpenFence(shown);
+  return (
+    <div className={cn(writing && "stream-live", inline && "stream-caret-inline")}>
+      <Markdown text={shown} streaming={writing} />
+    </div>
+  );
+}
+
 function ThinkingBlock({ text, streaming, durationMs }: { text: string; streaming: boolean; durationMs?: number }) {
   const { t, i18n } = useTranslation();
+  const shown = useSmoothText(text, streaming);
   const [open, setOpen] = useState(streaming);
   // Ouvert pendant la réflexion, refermé automatiquement à la fin.
   useEffect(() => setOpen(streaming), [streaming]);
@@ -61,7 +80,7 @@ function ThinkingBlock({ text, streaming, durationMs }: { text: string; streamin
       : t("message.thought");
   return (
     <Collapsible icon={<Brain className={streaming ? "animate-pulse text-accent" : ""} />} label={label} open={open} onToggle={() => setOpen((o) => !o)}>
-      <div className="text-[0.88rem] whitespace-pre-wrap text-muted">{text}</div>
+      <div className={cn("text-[0.88rem] whitespace-pre-wrap text-muted", streaming && "stream-caret")}>{shown}</div>
     </Collapsible>
   );
 }
@@ -122,7 +141,8 @@ export interface MessageItemProps {
   onPrev: () => void;
   onNext: () => void;
   onRegenerate?: () => void;
-  onEdit?: (text: string) => void;
+  /** Renvoie le message modifié (pièces jointes d'origine conservées). */
+  onEdit?: (text: string, attachments: ContentBlock[]) => void;
 }
 
 export const MessageItem = memo(function MessageItem({
@@ -143,7 +163,8 @@ export const MessageItem = memo(function MessageItem({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const isUser = node.role === "user";
-  const text = textOf(node.content);
+  const userParts = isUser ? splitUserContent(node.content) : null;
+  const text = userParts ? userParts.text : textOf(node.content);
   const hasText = node.content.some((b) => b.type === "text" && b.text.length > 0);
   const lastBlock = node.content[node.content.length - 1];
 
@@ -178,6 +199,13 @@ export const MessageItem = memo(function MessageItem({
   if (isUser) {
     return (
       <div className="cf-enter group flex flex-col items-end gap-1" data-role="user">
+        {userParts?.attachments.length ? (
+          <div className="flex w-full max-w-[85%] flex-wrap justify-end gap-1.5">
+            {userParts.attachments.map((b, i) => (
+              <FileCard key={i} block={b} />
+            ))}
+          </div>
+        ) : null}
         {editing ? (
           <div className="w-full max-w-[85%] rounded-[var(--radius)] border border-accent bg-surface-2 p-2">
             <textarea
@@ -195,21 +223,21 @@ export const MessageItem = memo(function MessageItem({
               <Button
                 size="sm"
                 variant="accent"
-                disabled={!draft.trim() || busy}
+                disabled={(!draft.trim() && !userParts?.attachments.length) || busy}
                 onClick={() => {
                   setEditing(false);
-                  onEdit?.(draft.trim());
+                  onEdit?.(draft.trim(), userParts?.attachments ?? []);
                 }}
               >
                 {t("message.resend")}
               </Button>
             </div>
           </div>
-        ) : (
+        ) : text ? (
           <div className="max-w-[85%] rounded-[var(--radius)] border border-border bg-surface-2 px-3 py-2 text-[0.95rem] whitespace-pre-wrap">
             {text}
           </div>
-        )}
+        ) : null}
         <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
           {nav}
           <Button size="icon-sm" variant="ghost" onClick={copy} aria-label={t("common.copy")}>
@@ -256,11 +284,7 @@ export const MessageItem = memo(function MessageItem({
               />
             );
           case "text":
-            return (
-              <div key={i} className={cn(streaming && isLast ? "stream-caret" : "")}>
-                <Markdown text={b.text} />
-              </div>
-            );
+            return <StreamingText key={i} text={b.text} streaming={streaming && isLast} />;
           case "tool_use":
           case "tool_result":
             return <ToolCard key={i} block={b} />;
@@ -298,6 +322,23 @@ export const MessageItem = memo(function MessageItem({
           {hasText ? (
             <Button size="icon-sm" variant="ghost" onClick={copy} aria-label={t("common.copy")}>
               {copied ? <Check /> : <Copy />}
+            </Button>
+          ) : null}
+          {hasText ? (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              onClick={() =>
+                downloadText(
+                  `${safeFilename(`reponse-${node.createdAt.slice(0, 16).replace(/[:T]/g, "-")}`)}.md`,
+                  text,
+                  "text/markdown;charset=utf-8",
+                )
+              }
+              aria-label={t("message.download")}
+              title={t("message.download")}
+            >
+              <Download />
             </Button>
           ) : null}
           {onRegenerate ? (

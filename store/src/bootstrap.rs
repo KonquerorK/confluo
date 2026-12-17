@@ -20,6 +20,7 @@ pub fn default_ollama() -> ProviderConfig {
         headers: BTreeMap::new(),
         enabled: true,
         local: true,
+        models: Vec::new(),
     }
 }
 

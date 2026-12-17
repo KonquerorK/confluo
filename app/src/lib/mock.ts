@@ -179,8 +179,11 @@ function reply(text: string): { thinking: string; answer: string } {
       "| Backend | simulé (navigateur) |",
       "| Streaming | oui |",
       "",
-      "```ts",
-      "const somme = (a: number, b: number): number => a + b;",
+      "```ts title=\"somme.ts\"",
+      "/** Additionne deux nombres. */",
+      "export const somme = (a: number, b: number): number => a + b;",
+      "",
+      "console.log(somme(2, 3)); // 5",
       "```",
       "",
       "Et une formule : $e^{i\\pi} + 1 = 0$.",
@@ -270,7 +273,22 @@ const impl: Impl = {
   list_models: () =>
     [...state.providers.values()]
       .filter((p) => p.config.enabled)
-      .flatMap((p) => MODELS[p.config.id] ?? []),
+      .flatMap((p) => {
+        const dynamic = MODELS[p.config.id] ?? [];
+        const extra = (p.config.models ?? [])
+          .filter((m) => !dynamic.some((d) => d.model === m.id))
+          .map(
+            (m): ModelEntry => ({
+              id: `${p.config.id}/${m.id}`,
+              source: p.config.id,
+              model: m.id,
+              displayName: m.displayName || m.id,
+              kind: p.config.local ? "local_server" : "cloud",
+              capabilities: { vision: false, tools: false, jsonMode: false, reasoning: false },
+            }),
+          );
+        return [...dynamic, ...extra];
+      }),
   list_providers: () => [...state.providers.values()].map((p) => structuredClone(p)),
   save_provider: ({ config, apiKey }) => {
     if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(config.id)) {
@@ -361,15 +379,17 @@ const impl: Impl = {
     c.activeLeafId = leafId;
     return null;
   },
-  send_message: ({ conversationId, parentId, text, model }) => {
+  send_message: ({ conversationId, parentId, text, attachments, model }) => {
     const c = conv(conversationId);
     assertModel(model);
+    const files = attachments ?? [];
+    if (!text.trim() && !files.length) throw { code: "invalid", message: "message vide" };
     const first = c.messages.length === 0;
     const user: MessageNode = {
       id: newId("msg"),
       parentId,
       role: "user",
-      content: [{ type: "text", text }],
+      content: [...files, ...(text.trim() ? [{ type: "text" as const, text }] : [])],
       model: null,
       status: "complete",
       error: null,
@@ -473,6 +493,14 @@ const impl: Impl = {
     info.detected = true;
     info.configured = true;
     return { ...info };
+  },
+  import_catalog: ({ id }) => {
+    if (id !== "free-pi") notFound(`catalogue ${id}`);
+    return [
+      { id: "particle", displayName: "Particle-1 · free" },
+      { id: "deepseek-v4.1-flash", displayName: "DeepSeek V4.1 Flash · free" },
+      { id: "glm-5.3-flash", displayName: "GLM 5.3 Flash · free" },
+    ];
   },
 };
 

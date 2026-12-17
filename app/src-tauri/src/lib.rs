@@ -1,9 +1,11 @@
 //! Application desktop Confluo (Tauri 2) : fenêtre, barre système, instance
 //! unique, serveur local intégré et commandes IPC.
 
+pub mod catalogs;
 pub mod chat;
 pub mod commands;
 pub mod error;
+pub mod hub;
 pub mod integrations;
 pub mod state;
 
@@ -117,6 +119,11 @@ pub fn run() {
             commands::regenerate_server_token,
             commands::list_integrations,
             commands::configure_integration,
+            commands::import_catalog,
+            commands::hf_search,
+            commands::hf_files,
+            commands::pull_model,
+            commands::cancel_pull,
         ])
         .build(tauri::generate_context!());
 

@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
 import { Field, Input, Select } from "../ui/input";
 import { Switch } from "../ui/overlay";
+import { ManualModels } from "./ManualModels";
 
 const KINDS: ProviderKind[] = ["openai", "anthropic", "ollama", "openai_compatible"];
 
@@ -144,6 +145,9 @@ function Editor({
             </Button>
           ) : null}
         </div>
+      </Field>
+      <Field label={t("providers.models")} hint={t("providers.modelsHint")} stacked>
+        <ManualModels models={c.models ?? []} baseUrl={c.baseUrl} onChange={(models) => set({ models })} />
       </Field>
       <Field label={t("providers.local")} hint={t("providers.localHint")}>
         <Switch checked={c.local} onCheckedChange={(v) => set({ local: v })} aria-label={t("providers.local")} />

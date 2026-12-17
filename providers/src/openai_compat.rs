@@ -249,6 +249,9 @@ pub fn build_body(req: &ChatRequest, stream: bool, quirks: Quirks) -> Value {
     if let Some(rf) = &req.response_format {
         body.insert("response_format".into(), rf.clone());
     }
+    if let Some(e) = req.reasoning {
+        body.insert("reasoning_effort".into(), e.three_level().into());
+    }
     if stream {
         body.insert("stream".into(), Value::Bool(true));
         if quirks.include_usage_in_stream {

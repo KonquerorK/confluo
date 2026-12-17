@@ -22,6 +22,9 @@ export type ContentBlock =
   | { type: "tool_result"; tool_use_id: string; content: string; is_error: boolean }
   | { type: "thinking"; text: string; signature?: string };
 
+/** Effort de réflexion (cf. `ReasoningEffort` de confluo-core). */
+export type ReasoningEffort = "low" | "medium" | "high" | "max";
+
 export interface Usage {
   input_tokens: number;
   output_tokens: number;
@@ -74,6 +77,13 @@ export interface ProviderConfig {
   headers: Record<string, string>;
   enabled: boolean;
   local: boolean;
+  /** Modèles ajoutés à la main (ou importés), fusionnés avec `/models`. */
+  models?: ManualModel[];
+}
+
+export interface ManualModel {
+  id: string;
+  displayName?: string | null;
 }
 
 export interface ProviderEntry {
@@ -197,12 +207,21 @@ export interface Commands {
   export_conversation: [{ id: string; format: "markdown" | "json" }, string];
   set_active_leaf: [{ conversationId: string; leafId: string }, null];
   send_message: [
-    { conversationId: string; parentId: string | null; text: string; model: string },
+    {
+      conversationId: string;
+      parentId: string | null;
+      text: string;
+      /** Fichiers lus (`<file path=…>`) et images base64, placés avant le texte. */
+      attachments?: ContentBlock[] | null;
+      model: string;
+      /** null = défaut du modèle. */
+      effort?: ReasoningEffort | null;
+    },
     { userMessage: MessageNode; assistantMessage: MessageNode },
   ];
   /** Nouvelle réponse sœur sous le message utilisateur donné. */
   regenerate: [
-    { conversationId: string; userMessageId: string; model: string },
+    { conversationId: string; userMessageId: string; model: string; effort?: ReasoningEffort | null },
     { assistantMessage: MessageNode },
   ];
   stop_generation: [{ messageId: string }, null];
@@ -214,6 +233,8 @@ export interface Commands {
   list_integrations: [Record<string, never>, IntegrationInfo[]];
   /** Écrit le fournisseur `confluo` dans la config du client (sauvegarde .bak). */
   configure_integration: [{ id: string }, IntegrationInfo];
+  /** Catalogue complet d'un client connu (`free-pi`), absent de `/models`. */
+  import_catalog: [{ id: string }, ManualModel[]];
 }
 
 // ---------- Événements ----------

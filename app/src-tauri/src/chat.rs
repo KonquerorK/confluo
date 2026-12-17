@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use confluo_core::router::Router;
 use confluo_core::tool_accumulator::ToolCallAccumulator;
-use confluo_core::{ChatChunk, ChatRequest, ContentBlock, Message, Role, Usage};
+use confluo_core::{ChatChunk, ChatRequest, ContentBlock, Message, ReasoningEffort, Role, Usage};
 use confluo_store::{ApiError, MessageNode, MessageStatus, Store};
 use futures::StreamExt;
 use serde::Serialize;
@@ -131,6 +131,7 @@ pub struct Generation {
     /// Dernier message de l'historique (le message utilisateur).
     pub parent_id: String,
     pub model: String,
+    pub effort: Option<ReasoningEffort>,
     pub cancel: CancellationToken,
 }
 
@@ -193,6 +194,7 @@ impl Generation {
             model: self.model.clone(),
             system,
             messages,
+            reasoning: self.effort,
             ..Default::default()
         };
         let started = tokio::select! {

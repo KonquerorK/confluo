@@ -225,6 +225,7 @@ async fn providers_aliases_settings() {
         headers: BTreeMap::new(),
         enabled: true,
         local: false,
+        models: Vec::new(),
     };
     s.save_provider(&cfg).await.expect("save");
     cfg.display_name = "Groq Cloud".into();

@@ -85,4 +85,5 @@ export const api = {
   regenerateServerToken: () => call("regenerate_server_token", none),
   listIntegrations: () => call("list_integrations", none),
   configureIntegration: (id: string) => call("configure_integration", { id }),
+  importCatalog: (id: string) => call("import_catalog", { id }),
 };

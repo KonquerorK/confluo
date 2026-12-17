@@ -17,7 +17,9 @@ pub mod tool_accumulator;
 
 pub use chunk::{ChatChunk, ChatResponse, FinishReason, Usage};
 pub use error::ProviderError;
-pub use message::{ChatRequest, ContentBlock, ImageSource, Message, Role, SamplingParams, ToolDef};
+pub use message::{
+    ChatRequest, ContentBlock, ImageSource, Message, ReasoningEffort, Role, SamplingParams, ToolDef,
+};
 pub use model::{Capabilities, ModelInfo, SourceKind};
 pub use model_ref::ModelRef;
 pub use provider::{ChatStream, EmbeddingsRequest, EmbeddingsResponse, Provider};

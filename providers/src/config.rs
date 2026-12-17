@@ -63,6 +63,9 @@ pub struct ProviderConfig {
     /// Pour `openai_compatible` : serveur local (LM Studio, llama.cpp…) plutôt que cloud.
     #[serde(default)]
     pub local: bool,
+    /// Modèles ajoutés à la main (ou importés), fusionnés avec `/models`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<crate::manual::ManualModel>,
 }
 
 impl ProviderConfig {
@@ -136,6 +139,7 @@ mod tests {
             headers: BTreeMap::new(),
             enabled: true,
             local: false,
+            models: Vec::new(),
         };
         assert!(cfg.validate().is_err());
         cfg.id = "custom".into();

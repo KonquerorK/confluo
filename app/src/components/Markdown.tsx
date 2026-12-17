@@ -2,9 +2,9 @@
  * Rendu Markdown sûr : GFM, maths (KaTeX), coloration, Mermaid à la demande.
  * Pas de HTML brut (aucun rehype-raw) : les balises sont ignorées.
  */
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Download, PenLine } from "lucide-react";
 import type { Mermaid as MermaidApi } from "mermaid";
-import { memo, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, memo, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import rehypeKatex from "rehype-katex";
@@ -13,7 +13,11 @@ import remarkMath from "remark-math";
 import { useTranslation } from "react-i18next";
 import { isTauri } from "@/lib/api";
 import { normalizeMath } from "@/lib/markdown";
-import { copyText } from "@/lib/utils";
+import { codeFilename, hasOpenFence, mimeFor } from "@/lib/files";
+import { cn, copyText, downloadText } from "@/lib/utils";
+
+/** Flux en cours : un bloc de code non refermé se termine en fin de texte. */
+const StreamCtx = createContext<{ openFence: boolean; length: number }>({ openFence: false, length: 0 });
 
 interface HastNode {
   type: string;
@@ -21,6 +25,8 @@ interface HastNode {
   tagName?: string;
   properties?: Record<string, unknown>;
   children?: HastNode[];
+  data?: { meta?: string | null };
+  position?: { end?: { offset?: number } };
 }
 
 /** Texte brut d'un nœud hast (pour copier le code non coloré). */
@@ -30,8 +36,12 @@ export function hastText(node: HastNode | undefined): string {
   return (node.children ?? []).map(hastText).join("");
 }
 
+function codeElement(pre: HastNode | undefined): HastNode | undefined {
+  return pre?.children?.find((c) => c.type === "element" && c.tagName === "code");
+}
+
 function codeLanguage(pre: HastNode | undefined): string | null {
-  const code = pre?.children?.find((c) => c.type === "element" && c.tagName === "code");
+  const code = codeElement(pre);
   const cls = code?.properties?.className;
   const list = Array.isArray(cls) ? (cls as unknown[]).map(String) : [];
   const lang = list.find((c) => c.startsWith("language-"));
@@ -51,23 +61,79 @@ function CopyButton({ text }: { text: string }) {
           setTimeout(() => setDone(false), 1200);
         });
       }}
-      className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[0.75rem] text-muted hover:bg-hover hover:text-fg [&_svg]:size-3.5"
+      className="cf-press flex items-center gap-1 rounded px-1.5 py-0.5 text-[0.75rem] text-muted hover:bg-hover hover:text-fg [&_svg]:size-3.5"
       aria-label={t("common.copy")}
     >
-      {done ? <Check /> : <Copy />}
+      {done ? <Check className="text-ok" /> : <Copy />}
       {done ? t("common.copied") : t("common.copy")}
     </button>
   );
 }
 
-function CodeBlock({ lang, raw, children }: { lang: string | null; raw: string; children: ReactNode }) {
+function DownloadButton({ filename, text }: { filename: string; text: string }) {
+  const { t } = useTranslation();
   return (
-    <div className="overflow-hidden rounded-[var(--radius)] border border-border bg-[var(--code-bg)]">
-      <div className="flex items-center justify-between border-b border-border px-2.5 py-1">
-        <span className="font-mono text-[0.75rem] text-faint">{lang ?? "text"}</span>
+    <button
+      type="button"
+      onClick={() => downloadText(filename, text, mimeFor(filename))}
+      className="cf-press flex items-center gap-1 rounded px-1.5 py-0.5 text-[0.75rem] text-muted hover:bg-hover hover:text-fg [&_svg]:size-3.5"
+      aria-label={t("code.downloadAs", { name: filename })}
+      title={t("code.downloadAs", { name: filename })}
+    >
+      <Download />
+      {t("code.download")}
+    </button>
+  );
+}
+
+function CodeBlock({
+  lang,
+  raw,
+  meta,
+  writing = false,
+  children,
+}: {
+  lang: string | null;
+  raw: string;
+  meta?: string | null;
+  writing?: boolean;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const filename = codeFilename(lang, meta, raw);
+  const named = Boolean(meta) || /^(?:\/\/|#|--|;|\/\*|<!--)\s*(?:file|fichier|path)/i.test(raw);
+  const lines = raw.length === 0 ? 0 : raw.split("\n").length;
+  return (
+    <div
+      className={cn(
+        "overflow-hidden rounded-[var(--radius)] border bg-[var(--code-bg)] transition-[border-color,box-shadow] duration-300",
+        writing ? "border-accent/50 shadow-[0_0_0_3px_var(--accent-soft)]" : "border-border",
+      )}
+      data-writing={writing || undefined}
+    >
+      <div className={cn("relative flex items-center gap-2 border-b border-border px-2.5 py-1", writing && "cf-shimmer")}>
+        <span className="min-w-0 flex-1 truncate font-mono text-[0.75rem] text-faint">
+          {named ? (
+            <>
+              <span className="text-muted">{filename}</span>
+              {lang ? <span> · {lang}</span> : null}
+            </>
+          ) : (
+            (lang ?? "text")
+          )}
+        </span>
+        {writing ? (
+          <span className="flex items-center gap-1.5 text-[0.72rem] text-accent" role="status">
+            <PenLine className="size-3.5 animate-pulse" />
+            {t("code.writing", { count: lines })}
+          </span>
+        ) : null}
         <CopyButton text={raw} />
+        <DownloadButton filename={filename} text={raw} />
       </div>
-      <pre className="overflow-x-auto px-3 py-2.5 font-mono text-[0.85em] leading-relaxed">{children}</pre>
+      <pre className={cn("overflow-x-auto px-3 py-2.5 font-mono text-[0.85em] leading-relaxed", writing && "stream-caret")}>
+        {children}
+      </pre>
     </div>
   );
 }
@@ -111,16 +177,24 @@ function Mermaid({ code }: { code: string }) {
   return <div ref={ref} className="flex justify-center overflow-x-auto py-2" aria-label="diagramme" />;
 }
 
+function Pre({ node, children }: { node: HastNode | undefined; children: ReactNode }) {
+  const stream = useContext(StreamCtx);
+  const lang = codeLanguage(node);
+  const raw = hastText(node).replace(/\n$/, "");
+  // Bloc non refermé qui court jusqu'à la fin du texte : en cours d'écriture.
+  const end = node?.position?.end?.offset ?? -1;
+  const writing = stream.openFence && end >= stream.length - 1;
+  if (lang === "mermaid" && !writing) return <Mermaid code={raw} />;
+  return (
+    <CodeBlock lang={lang} raw={raw} meta={codeElement(node)?.data?.meta} writing={writing}>
+      {children}
+    </CodeBlock>
+  );
+}
+
 const components: Components = {
   pre({ node, children }) {
-    const lang = codeLanguage(node as HastNode | undefined);
-    const raw = hastText(node as HastNode | undefined).replace(/\n$/, "");
-    if (lang === "mermaid") return <Mermaid code={raw} />;
-    return (
-      <CodeBlock lang={lang} raw={raw}>
-        {children}
-      </CodeBlock>
-    );
+    return <Pre node={node as HastNode | undefined}>{children}</Pre>;
   },
   a({ href, children }) {
     return (
@@ -148,17 +222,22 @@ const components: Components = {
 const remarkPlugins = [remarkGfm, remarkMath];
 const rehypePlugins = [rehypeKatex, [rehypeHighlight, { detect: false }]] as const;
 
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
+  const normalized = normalizeMath(text);
+  const openFence = streaming && hasOpenFence(normalized);
+  const ctx = useMemo(() => ({ openFence, length: normalized.length }), [openFence, normalized.length]);
   return (
-    <div className="prose-confluo">
-      <ReactMarkdown
-        remarkPlugins={remarkPlugins}
-        rehypePlugins={rehypePlugins as unknown as never}
-        components={components}
-        skipHtml
-      >
-        {normalizeMath(text)}
-      </ReactMarkdown>
-    </div>
+    <StreamCtx.Provider value={ctx}>
+      <div className="prose-confluo">
+        <ReactMarkdown
+          remarkPlugins={remarkPlugins}
+          rehypePlugins={rehypePlugins as unknown as never}
+          components={components}
+          skipHtml
+        >
+          {normalized}
+        </ReactMarkdown>
+      </div>
+    </StreamCtx.Provider>
   );
 });

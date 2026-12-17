@@ -10,11 +10,13 @@ pub mod anthropic;
 pub mod capabilities;
 pub mod config;
 pub mod http;
+pub mod manual;
 pub mod ollama;
 pub mod openai_compat;
 pub mod stream;
 
 pub use config::{ProviderConfig, ProviderKind, build_provider};
+pub use manual::ManualModel;
 
 use std::sync::Arc;
 
@@ -29,7 +31,7 @@ pub(crate) fn build_impl(
     let base = cfg
         .effective_base_url()
         .ok_or_else(|| ProviderError::BadRequest("URL de base manquante".into()))?;
-    Ok(match cfg.kind {
+    let inner: Arc<dyn Provider> = match cfg.kind {
         ProviderKind::OpenAi => Arc::new(OpenAiCompat::new(OpenAiCompatOptions {
             id: cfg.id.clone(),
             kind: SourceKind::Cloud,
@@ -64,5 +66,6 @@ pub(crate) fn build_impl(
             api_key,
             &cfg.headers,
         )?),
-    })
+    };
+    Ok(manual::WithManualModels::wrap(inner, &cfg.models))
 }

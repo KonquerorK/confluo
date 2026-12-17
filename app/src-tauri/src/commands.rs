@@ -7,10 +7,12 @@ use confluo_providers::ProviderConfig;
 use confluo_store::{AppSettings, ConversationDetail, ConversationSummary};
 use tauri::{AppHandle, Emitter, State};
 
+use confluo_core::ReasoningEffort;
 use confluo_store::SERVER_TOKEN_ACCOUNT;
 
 use crate::chat::{ChatEvents, ChunkEvent, DoneEvent, TitleEvent};
 use crate::error::{CmdError, CmdResult};
+use crate::hub::{self, GgufFile, HfRepo, PullDone};
 use crate::integrations::{self, ClientModel, IntegrationInfo};
 use crate::state::{
     AppState, ModelEntry, ProviderEntry, ProviderTestResult, RegenerateResult, SendResult,
@@ -121,16 +123,29 @@ pub async fn set_active_leaf(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // arguments IPC à plat, cf. contract.ts
 pub async fn send_message(
     app: AppHandle,
     state: S<'_>,
     conversation_id: String,
     parent_id: Option<String>,
     text: String,
+    attachments: Option<Vec<confluo_core::ContentBlock>>,
     model: String,
+    effort: Option<ReasoningEffort>,
 ) -> CmdResult<SendResult> {
     state
-        .send_message(events(&app), &conversation_id, parent_id, &text, &model)
+        .send_message(
+            events(&app),
+            &conversation_id,
+            parent_id,
+            crate::state::UserInput {
+                text,
+                attachments: attachments.unwrap_or_default(),
+            },
+            &model,
+            effort,
+        )
         .await
 }
 
@@ -141,10 +156,69 @@ pub async fn regenerate(
     conversation_id: String,
     user_message_id: String,
     model: String,
+    effort: Option<ReasoningEffort>,
 ) -> CmdResult<RegenerateResult> {
     state
-        .regenerate(events(&app), &conversation_id, &user_message_id, &model)
+        .regenerate(
+            events(&app),
+            &conversation_id,
+            &user_message_id,
+            &model,
+            effort,
+        )
         .await
+}
+
+#[tauri::command]
+pub async fn hf_search(query: String) -> CmdResult<Vec<HfRepo>> {
+    hub::search(&query).await
+}
+
+#[tauri::command]
+pub async fn hf_files(repo: String) -> CmdResult<Vec<GgufFile>> {
+    hub::files(&repo).await
+}
+
+/// Lance `ollama pull <name>` en tâche de fond ; progression sur `pull:progress`,
+/// fin sur `pull:done`. Renvoie l'identifiant du téléchargement.
+#[tauri::command]
+pub async fn pull_model(
+    app: AppHandle,
+    state: S<'_>,
+    name: String,
+    provider_id: Option<String>,
+) -> CmdResult<String> {
+    let base = state.ollama_base_url(provider_id.as_deref()).await?;
+    let pull_id = uuid::Uuid::new_v4().to_string();
+    let cancel = state.register_pull(&pull_id);
+    let st = Arc::clone(&state);
+    let id = pull_id.clone();
+    tauri::async_runtime::spawn(async move {
+        let progress_app = app.clone();
+        let result = hub::pull(&base, &name, &id, cancel, move |p| {
+            let _ = progress_app.emit("pull:progress", p);
+        })
+        .await;
+        st.finish_pull(&id);
+        if let Err(e) = &result {
+            tracing::warn!(model = %name, error = %e, "échec du téléchargement");
+        }
+        let _ = app.emit(
+            "pull:done",
+            PullDone {
+                pull_id: id,
+                name,
+                error: result.err(),
+            },
+        );
+    });
+    Ok(pull_id)
+}
+
+#[tauri::command]
+pub async fn cancel_pull(state: S<'_>, pull_id: String) -> CmdResult<()> {
+    state.cancel_pull(&pull_id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -175,6 +249,13 @@ pub async fn regenerate_server_token(state: S<'_>) -> CmdResult<String> {
 
 fn home() -> CmdResult<std::path::PathBuf> {
     integrations::home_dir().ok_or_else(|| CmdError::new("io", "dossier utilisateur introuvable"))
+}
+
+/// Catalogue complet d'un client connu (ex. `free-pi`), à fusionner dans les
+/// modèles manuels d'un provider.
+#[tauri::command]
+pub async fn import_catalog(id: String) -> CmdResult<Vec<confluo_providers::ManualModel>> {
+    crate::catalogs::fetch(&home()?, &id).await
 }
 
 #[tauri::command]

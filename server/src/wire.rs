@@ -3,7 +3,7 @@
 
 use confluo_core::{
     ChatRequest, ChatResponse, ContentBlock, FinishReason, ImageSource, Message, ModelRef,
-    ProviderError, Role, SamplingParams, ToolDef, Usage,
+    ProviderError, ReasoningEffort, Role, SamplingParams, ToolDef, Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -225,6 +225,11 @@ pub fn parse_chat(v: &Value) -> Result<ParsedChat, ProviderError> {
             tools,
             params,
             response_format: v.get("response_format").filter(|r| r.is_object()).cloned(),
+            // `reasoning_effort` (OpenAI) ou `reasoning.effort` (OpenRouter).
+            reasoning: v["reasoning_effort"]
+                .as_str()
+                .or_else(|| v["reasoning"]["effort"].as_str())
+                .and_then(ReasoningEffort::parse),
         },
         stream: v["stream"].as_bool().unwrap_or(false),
         include_usage: v["stream_options"]["include_usage"]

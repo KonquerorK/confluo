@@ -49,6 +49,7 @@ impl Kind {
             headers: BTreeMap::new(),
             enabled: true,
             local: false,
+            models: Vec::new(),
         };
         build_provider(&cfg, Some(Secret::new("test-key-0123456789"))).expect("build")
     }
@@ -147,6 +148,48 @@ impl Kind {
             }
         }
     }
+}
+
+#[test]
+fn reasoning_effort_translated_per_provider() {
+    use confluo_core::ReasoningEffort;
+    let mut r = req();
+    r.reasoning = Some(ReasoningEffort::Max);
+    r.params.temperature = Some(0.3);
+
+    let oa = confluo_providers::openai_compat::build_body(
+        &r,
+        false,
+        confluo_providers::openai_compat::Quirks::OPENAI,
+    );
+    assert_eq!(oa["reasoning_effort"], "high");
+
+    let an = confluo_providers::anthropic::build_body(&r, false);
+    assert_eq!(an["thinking"]["type"], "enabled");
+    assert_eq!(an["thinking"]["budget_tokens"], 32_768);
+    assert!(an["max_tokens"].as_u64().unwrap_or_default() > 32_768);
+    assert!(an.get("temperature").is_none());
+
+    let ol = confluo_providers::ollama::build_body(&r, false);
+    assert_eq!(ol["think"], true);
+    r.model = "gpt-oss:20b".into();
+    r.reasoning = Some(ReasoningEffort::Low);
+    assert_eq!(
+        confluo_providers::ollama::build_body(&r, false)["think"],
+        "low"
+    );
+
+    r.reasoning = None;
+    assert!(
+        confluo_providers::ollama::build_body(&r, false)
+            .get("think")
+            .is_none()
+    );
+    assert!(
+        confluo_providers::anthropic::build_body(&r, false)
+            .get("thinking")
+            .is_none()
+    );
 }
 
 fn req() -> ChatRequest {
@@ -456,6 +499,7 @@ async fn openai_requires_key_and_filters_models() {
         headers: BTreeMap::new(),
         enabled: true,
         local: false,
+        models: Vec::new(),
     };
     let p = build_provider(&cfg, None).expect("build");
     assert_eq!(p.list_models().await.err(), Some(ProviderError::Auth));

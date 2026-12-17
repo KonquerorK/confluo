@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use confluo_core::router::Router;
-use confluo_core::{ContentBlock, Role, SourceKind};
+use confluo_core::{ContentBlock, ReasoningEffort, Role, SourceKind};
 use confluo_providers::{ProviderConfig, build_provider};
 use confluo_server::{RequestLog, RequestSink, ServerConfig, ServerHandle};
 use confluo_store::{
@@ -85,6 +85,68 @@ pub struct RegenerateResult {
     pub assistant_message: MessageNode,
 }
 
+// ---------- Pièces jointes ----------
+
+/// Tour utilisateur : texte saisi et pièces jointes (fichiers lus, images).
+#[derive(Debug, Clone, Default)]
+pub struct UserInput {
+    pub text: String,
+    pub attachments: Vec<ContentBlock>,
+}
+
+/// Taille cumulée maximale des pièces jointes d'un message (octets de texte
+/// ou de base64).
+pub const MAX_ATTACHMENTS_BYTES: usize = 20 * 1024 * 1024;
+pub const MAX_ATTACHMENTS: usize = 200;
+
+/// Seuls les blocs texte (fichiers lus) et image sont acceptés de l'UI.
+pub fn validate_attachments(blocks: &[ContentBlock]) -> CmdResult<()> {
+    if blocks.len() > MAX_ATTACHMENTS {
+        return Err(CmdError::invalid(format!(
+            "trop de pièces jointes ({} > {MAX_ATTACHMENTS})",
+            blocks.len()
+        )));
+    }
+    let mut total = 0usize;
+    for b in blocks {
+        total += match b {
+            ContentBlock::Text { text } => text.len(),
+            ContentBlock::Image { source } => match source {
+                confluo_core::ImageSource::Base64 { data, media_type } => {
+                    if !media_type.starts_with("image/") {
+                        return Err(CmdError::invalid("type d'image invalide"));
+                    }
+                    data.len()
+                }
+                confluo_core::ImageSource::Url { .. } => {
+                    return Err(CmdError::invalid("images distantes non acceptées"));
+                }
+            },
+            _ => return Err(CmdError::invalid("type de pièce jointe non supporté")),
+        };
+    }
+    if total > MAX_ATTACHMENTS_BYTES {
+        return Err(CmdError::invalid(
+            "pièces jointes trop volumineuses (20 Mo max)",
+        ));
+    }
+    Ok(())
+}
+
+/// Titre de repli : nom du premier fichier joint (`<file path="…">`).
+fn attachment_title(blocks: &[ContentBlock]) -> String {
+    blocks
+        .iter()
+        .find_map(|b| match b {
+            ContentBlock::Text { text } => text
+                .strip_prefix("<file path=\"")
+                .and_then(|r| r.split('"').next())
+                .map(|p| p.rsplit(['/', '\\']).next().unwrap_or(p).to_string()),
+            _ => None,
+        })
+        .unwrap_or_else(|| "Pièces jointes".to_string())
+}
+
 // ---------- Journal des requêtes du serveur ----------
 
 struct StoreSink(Store);
@@ -133,6 +195,8 @@ pub struct AppState {
     pub router: Arc<Router>,
     server: tokio::sync::Mutex<ServerSlot>,
     generations: Mutex<HashMap<String, CancellationToken>>,
+    /// Téléchargements de modèles en cours (id de pull → annulation).
+    pulls: Mutex<HashMap<String, CancellationToken>>,
 }
 
 impl AppState {
@@ -149,6 +213,7 @@ impl AppState {
             router,
             server: tokio::sync::Mutex::new(ServerSlot::default()),
             generations: Mutex::new(HashMap::new()),
+            pulls: Mutex::new(HashMap::new()),
         })
     }
 
@@ -294,14 +359,15 @@ impl AppState {
     // ---------- Génération ----------
 
     fn spawn_generation(
-        &self,
+        self: &Arc<Self>,
         events: Arc<dyn ChatEvents>,
         conversation_id: &str,
         assistant: &MessageNode,
         parent_id: &str,
         model: &str,
-        on_done: impl FnOnce() + Send + 'static,
+        effort: Option<ReasoningEffort>,
     ) {
+        let on_done = self.forget(assistant.id.clone());
         let cancel = CancellationToken::new();
         if let Ok(mut g) = self.generations.lock() {
             g.insert(assistant.id.clone(), cancel.clone());
@@ -314,6 +380,7 @@ impl AppState {
             message_id: assistant.id.clone(),
             parent_id: parent_id.to_string(),
             model: model.to_string(),
+            effort,
             cancel,
         };
         tokio::spawn(async move {
@@ -338,15 +405,27 @@ impl AppState {
         events: Arc<dyn ChatEvents>,
         conversation_id: &str,
         parent_id: Option<String>,
-        text: &str,
+        input: UserInput,
         model: &str,
+        effort: Option<ReasoningEffort>,
     ) -> CmdResult<SendResult> {
+        let UserInput { text, attachments } = input;
         let text = text.trim();
-        if text.is_empty() {
+        validate_attachments(&attachments)?;
+        if text.is_empty() && attachments.is_empty() {
             return Err(CmdError::invalid("message vide"));
         }
         if model.trim().is_empty() {
             return Err(CmdError::invalid("aucun modèle sélectionné"));
+        }
+        let title_seed = if text.is_empty() {
+            attachment_title(&attachments)
+        } else {
+            text.to_string()
+        };
+        let mut content = attachments;
+        if !text.is_empty() {
+            content.push(ContentBlock::text(text));
         }
         let conv = self.store.get_conversation(conversation_id).await?;
         let first = conv.title == DEFAULT_TITLE && parent_id.is_none();
@@ -356,7 +435,7 @@ impl AppState {
                 conversation_id: conversation_id.to_string(),
                 parent_id,
                 role: Role::User,
-                content: vec![ContentBlock::text(text)],
+                content,
                 model: None,
                 status: MessageStatus::Complete,
             })
@@ -368,7 +447,7 @@ impl AppState {
             .set_conversation_model(conversation_id, Some(model))
             .await?;
         if first {
-            let title = title_from(text);
+            let title = title_from(&title_seed);
             if !title.is_empty() {
                 self.store
                     .rename_conversation(conversation_id, &title)
@@ -379,8 +458,7 @@ impl AppState {
                 });
             }
         }
-        let done = self.forget(assistant.id.clone());
-        self.spawn_generation(events, conversation_id, &assistant, &user.id, model, done);
+        self.spawn_generation(events, conversation_id, &assistant, &user.id, model, effort);
         Ok(SendResult {
             user_message: user,
             assistant_message: assistant,
@@ -412,6 +490,7 @@ impl AppState {
         conversation_id: &str,
         user_message_id: &str,
         model: &str,
+        effort: Option<ReasoningEffort>,
     ) -> CmdResult<RegenerateResult> {
         let user = self.store.get_message(user_message_id).await?;
         if user.role != Role::User
@@ -427,11 +506,51 @@ impl AppState {
         self.store
             .set_conversation_model(conversation_id, Some(model))
             .await?;
-        let done = self.forget(assistant.id.clone());
-        self.spawn_generation(events, conversation_id, &assistant, &user.id, model, done);
+        self.spawn_generation(events, conversation_id, &assistant, &user.id, model, effort);
         Ok(RegenerateResult {
             assistant_message: assistant,
         })
+    }
+
+    /// URL de la source Ollama active (`provider_id` ou la première trouvée).
+    pub async fn ollama_base_url(&self, provider_id: Option<&str>) -> CmdResult<String> {
+        let ollama = confluo_providers::ProviderKind::Ollama;
+        let found = self
+            .store
+            .list_providers()
+            .await?
+            .into_iter()
+            .filter(|p| p.kind == ollama && p.enabled)
+            .find(|p| provider_id.is_none_or(|id| p.id == id))
+            .ok_or_else(|| {
+                CmdError::invalid("aucune source Ollama active : ajoutez-en une dans Fournisseurs")
+            })?;
+        Ok(found
+            .base_url
+            .filter(|u| !u.trim().is_empty())
+            .unwrap_or_else(|| ollama.default_base_url().unwrap_or_default().to_string()))
+    }
+
+    pub fn register_pull(&self, pull_id: &str) -> CancellationToken {
+        let token = CancellationToken::new();
+        if let Ok(mut p) = self.pulls.lock() {
+            p.insert(pull_id.to_string(), token.clone());
+        }
+        token
+    }
+
+    pub fn finish_pull(&self, pull_id: &str) {
+        if let Ok(mut p) = self.pulls.lock() {
+            p.remove(pull_id);
+        }
+    }
+
+    pub fn cancel_pull(&self, pull_id: &str) {
+        if let Ok(p) = self.pulls.lock()
+            && let Some(t) = p.get(pull_id)
+        {
+            t.cancel();
+        }
     }
 
     pub fn stop_generation(&self, message_id: &str) {
@@ -552,6 +671,9 @@ impl AppState {
 
     /// Arrêt propre : annule les générations et arrête le serveur.
     pub async fn shutdown(&self) {
+        if let Ok(p) = self.pulls.lock() {
+            p.values().for_each(CancellationToken::cancel);
+        }
         if let Ok(g) = self.generations.lock() {
             for t in g.values() {
                 t.cancel();
@@ -560,5 +682,46 @@ impl AppState {
         if let Some(h) = self.server.lock().await.handle.take() {
             h.shutdown().await;
         }
+    }
+}
+
+#[cfg(test)]
+mod attachment_tests {
+    use super::*;
+    use confluo_core::ImageSource;
+
+    fn img(media_type: &str) -> ContentBlock {
+        ContentBlock::Image {
+            source: ImageSource::Base64 {
+                media_type: media_type.into(),
+                data: "AAAA".into(),
+            },
+        }
+    }
+
+    #[test]
+    fn accepts_text_and_images_only() {
+        assert!(
+            validate_attachments(&[
+                ContentBlock::text("<file path=\"a\">x</file>"),
+                img("image/png")
+            ])
+            .is_ok()
+        );
+        assert!(validate_attachments(&[img("text/html")]).is_err());
+        let big = ContentBlock::text("x".repeat(MAX_ATTACHMENTS_BYTES + 1));
+        assert!(validate_attachments(&[big]).is_err());
+        let many = vec![ContentBlock::text("x"); MAX_ATTACHMENTS + 1];
+        assert!(validate_attachments(&many).is_err());
+    }
+
+    #[test]
+    fn title_from_first_file() {
+        let blocks = [
+            img("image/png"),
+            ContentBlock::text("<file path=\"src\\lib\\main.rs\" lines=\"3\">\n…\n</file>"),
+        ];
+        assert_eq!(attachment_title(&blocks), "main.rs");
+        assert_eq!(attachment_title(&[img("image/png")]), "Pièces jointes");
     }
 }
