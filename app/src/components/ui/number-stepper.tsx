@@ -140,7 +140,7 @@ export function NumberStepper({
               className={cn(
                 "cf-press rounded-full border px-2 py-0.5 text-[0.72rem] tabular-nums transition-colors",
                 value === p.value
-                  ? "border-accent/50 bg-accent-soft text-accent"
+                  ? "border-accent/50 bg-accent-soft text-accent-text"
                   : "border-border text-muted hover:text-fg",
               )}
             >

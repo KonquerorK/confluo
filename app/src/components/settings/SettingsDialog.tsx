@@ -384,7 +384,7 @@ function AppearanceTab({ s, update }: { s: AppSettings; update: Update }) {
       <div className="mt-4 rounded-[var(--radius)] border border-border bg-surface-2 p-3">
         <div className="text-[0.72rem] font-semibold tracking-wider text-faint uppercase">{t("appearance.preview")}</div>
         <p className="mt-1.5 text-[0.95rem]">
-          {t("appearance.previewText")} <span className="text-accent">Confluo</span>.
+          {t("appearance.previewText")} <span className="text-accent-text">Confluo</span>.
         </p>
         <pre className="mt-2 rounded border border-border bg-[var(--code-bg)] px-2 py-1.5 font-mono text-[0.82rem]">
           <span className="hljs-keyword">const</span> sources = [<span className="hljs-string">"cloud"</span>,{" "}

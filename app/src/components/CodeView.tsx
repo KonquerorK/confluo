@@ -408,7 +408,7 @@ export function CodeView() {
             <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-4 px-6 text-center">
               <span className="cf-enter relative flex size-14 items-center justify-center rounded-2xl border border-border bg-surface-2 shadow-sm">
                 <span className="pointer-events-none absolute -inset-1 rounded-[calc(var(--radius)+14px)] border border-accent/25" />
-                <Terminal className="size-6 text-accent" />
+                <Terminal className="size-6 text-accent-text" />
               </span>
               <div>
                 <h1 className="text-[1.35rem] font-semibold tracking-tight">{t("code.emptyTitle")}</h1>
@@ -420,7 +420,7 @@ export function CodeView() {
                     key={i}
                     className={cn(
                       "cf-press flex items-start gap-2 rounded-[var(--radius)] border border-border bg-surface/70 px-3 py-2 text-[0.8rem] text-muted",
-                      "transition-colors duration-200 hover:border-border-strong hover:text-fg [&_svg]:mt-0.5 [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-accent",
+                      "transition-colors duration-200 hover:border-border-strong hover:text-fg [&_svg]:mt-0.5 [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-accent-text",
                     )}
                   >
                     {c.icon}

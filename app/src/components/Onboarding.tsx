@@ -19,7 +19,7 @@ export function Onboarding() {
       </div>
       <div className="grid w-full gap-3 text-left sm:grid-cols-2">
         <div className="flex flex-col gap-2 rounded-[var(--radius)] border border-border bg-surface p-4">
-          <Cloud className="size-5 text-accent" />
+          <Cloud className="size-5 text-accent-text" />
           <div className="font-medium">{t("onboarding.cloudTitle")}</div>
           <p className="flex-1 text-[0.84rem] text-muted">{t("onboarding.cloudText")}</p>
           <Button variant="accent" onClick={() => openSettings("providers")}>
@@ -27,7 +27,7 @@ export function Onboarding() {
           </Button>
         </div>
         <div className="flex flex-col gap-2 rounded-[var(--radius)] border border-border bg-surface p-4">
-          <HardDrive className="size-5 text-accent" />
+          <HardDrive className="size-5 text-accent-text" />
           <div className="font-medium">{t("onboarding.localTitle")}</div>
           <p className="text-[0.84rem] text-muted">{t("onboarding.localText")}</p>
           <code className="rounded border border-border bg-bg px-2 py-1 font-mono text-[0.8rem]">ollama serve</code>

@@ -302,7 +302,7 @@ export function Composer({
       {dragging ? (
         <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-bg/70 backdrop-blur-[2px]">
           <div className="flex flex-col items-center gap-2 rounded-[calc(var(--radius)+6px)] border-2 border-dashed border-accent/70 bg-surface/90 px-10 py-8 text-center">
-            <FileUp className="size-7 text-accent" />
+            <FileUp className="size-7 text-accent-text" />
             <p className="text-[0.95rem] font-medium">{t("attach.dropTitle")}</p>
             <p className="text-[0.8rem] text-muted">{t("attach.dropHint")}</p>
           </div>

@@ -295,7 +295,7 @@ export function ChatView() {
             aria-pressed={speakOn}
             aria-label={t("voice.speakReplies")}
             title={speakOn ? t("voice.speakingOn") : t("voice.speakingOff")}
-            className={cn(speakOn && "text-accent")}
+            className={cn(speakOn && "text-accent-text")}
           >
             {speakOn ? <Volume2 /> : <VolumeX />}
           </Button>

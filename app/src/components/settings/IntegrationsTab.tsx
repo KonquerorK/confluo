@@ -121,7 +121,7 @@ function Badge({
         tone === "ok" && "border-ok/40 bg-ok/10 text-ok",
         tone === "warn" && "border-warn/40 bg-warn/10 text-warn",
         tone === "muted" && "border-border bg-surface-2 text-faint",
-        tone === "accent" && "border-accent/40 bg-accent-soft text-accent",
+        tone === "accent" && "border-accent/40 bg-accent-soft text-accent-text",
       )}
     >
       {children}
@@ -485,7 +485,7 @@ function CustomForm({ onAdd }: { onAdd: (c: CustomIntegration, apiKey: string) =
   return (
     <section className="rounded-[calc(var(--radius)+2px)] border border-dashed border-border-strong bg-surface p-3.5">
       <h3 className="flex items-center gap-2 text-[0.9rem] font-semibold">
-        <Plus className="size-4 text-accent" /> {t("integrations.custom.title")}
+        <Plus className="size-4 text-accent-text" /> {t("integrations.custom.title")}
       </h3>
       <p className="mt-1 text-[0.8rem] text-muted">{t("integrations.custom.intro")}</p>
       <div className="mt-2 flex flex-col gap-1.5">
@@ -663,7 +663,7 @@ export function IntegrationsTab() {
             className={cn(
               "cf-press rounded-[var(--radius)] border px-2.5 py-1 text-[0.78rem] transition-colors",
               filter === f.id
-                ? "border-accent/50 bg-accent-soft text-accent"
+                ? "border-accent/50 bg-accent-soft text-accent-text"
                 : "border-border text-muted hover:text-fg",
             )}
           >

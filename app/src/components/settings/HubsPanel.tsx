@@ -174,7 +174,7 @@ export function HubsPanel() {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="flex items-center gap-2 text-[0.95rem] font-semibold">
-            <Download className="size-4 text-accent" /> {t("hubs.title")}
+            <Download className="size-4 text-accent-text" /> {t("hubs.title")}
           </h3>
           <p className="mt-1 max-w-[65ch] text-[0.82rem] leading-relaxed text-muted">{t("hubs.intro")}</p>
         </div>
@@ -276,7 +276,7 @@ export function HubsPanel() {
                             className="flex items-center gap-3 rounded-[var(--radius)] border border-border bg-surface px-2.5 py-1.5 text-[0.82rem]"
                           >
                             {f.quant ? (
-                              <span className="rounded bg-accent-soft px-1.5 py-px font-mono text-[0.72rem] text-accent">
+                              <span className="rounded bg-accent-soft px-1.5 py-px font-mono text-[0.72rem] text-accent-text">
                                 {f.quant}
                               </span>
                             ) : null}
@@ -331,7 +331,7 @@ export function HubsPanel() {
                             ? "text-danger"
                             : d.status === "paused"
                               ? "text-warn"
-                              : "text-accent",
+                              : "text-accent-text",
                       )}
                     >
                       {t(`hubs.status.${d.status}`)}

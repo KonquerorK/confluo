@@ -79,7 +79,7 @@ function ThinkingBlock({ text, streaming, durationMs }: { text: string; streamin
       ? t("message.thoughtFor", { duration: formatDuration(durationMs, i18n.language) })
       : t("message.thought");
   return (
-    <Collapsible icon={<Brain className={streaming ? "animate-pulse text-accent" : ""} />} label={label} open={open} onToggle={() => setOpen((o) => !o)}>
+    <Collapsible icon={<Brain className={streaming ? "animate-pulse text-accent-text" : ""} />} label={label} open={open} onToggle={() => setOpen((o) => !o)}>
       <div className={cn("text-[0.88rem] whitespace-pre-wrap text-muted", streaming && "stream-caret")}>{shown}</div>
     </Collapsible>
   );

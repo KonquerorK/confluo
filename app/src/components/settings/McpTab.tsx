@@ -305,7 +305,7 @@ export function McpTab() {
         <section className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-1.5 text-[0.9rem] font-semibold">
-              <Plug className="size-4 text-accent" /> {t("mcp.tabs.installed")}
+              <Plug className="size-4 text-accent-text" /> {t("mcp.tabs.installed")}
             </h3>
             <Button variant="ghost" size="sm" onClick={() => void load("refresh")} disabled={busy}>
               {busy ? <Loader2 className="animate-spin" /> : <RefreshCw />} {t("mcp.refresh")}
@@ -408,7 +408,7 @@ export function McpTab() {
                               key={tool.name}
                               className="rounded-[var(--radius)] border border-border bg-bg/40 px-2.5 py-1.5 text-[0.78rem]"
                             >
-                              <span className="font-mono text-accent">{tool.name}</span>
+                              <span className="font-mono text-accent-text">{tool.name}</span>
                               {tool.description ? (
                                 <span className="ml-2 text-muted">{tool.description}</span>
                               ) : null}
@@ -431,7 +431,7 @@ export function McpTab() {
         <section className="flex flex-col gap-3">
           <div>
             <h3 className="flex items-center gap-1.5 text-[0.9rem] font-semibold">
-              <PackagePlus className="size-4 text-accent" /> {t("mcp.catalog.title")}
+              <PackagePlus className="size-4 text-accent-text" /> {t("mcp.catalog.title")}
             </h3>
             <p className="mt-1 max-w-[65ch] text-[0.82rem] leading-relaxed text-muted">
               {t("mcp.catalog.intro")}
@@ -551,7 +551,7 @@ export function McpTab() {
 
           <div className="rounded-[var(--radius)] border border-border p-3">
             <h3 className="mb-1 flex items-center gap-1.5 text-[0.88rem] font-semibold">
-              <Plug className="size-3.5 text-accent" /> {t("mcp.addTitle")}
+              <Plug className="size-3.5 text-accent-text" /> {t("mcp.addTitle")}
             </h3>
             <Field label={t("mcp.name")} htmlFor="mcp-name">
               <Input

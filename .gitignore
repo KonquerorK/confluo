@@ -17,3 +17,6 @@ tmp_rovodev_*
 app/src-tauri/gen/
 
 Confluo-test.exe
+
+# Captures d'audit locales (générées par app/scripts/ui-audit.mjs)
+screenshots/

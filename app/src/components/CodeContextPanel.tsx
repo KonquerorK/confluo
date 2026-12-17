@@ -86,7 +86,7 @@ export function CodeContextPanel({
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-[0.8rem] font-semibold tracking-wide">
-          <Info className="size-3.5 text-accent" /> {t("code.context.title")}
+          <Info className="size-3.5 text-accent-text" /> {t("code.context.title")}
         </h2>
         <Button size="icon-sm" variant="ghost" aria-label={t("code.context.close")} onClick={onClose}>
           <X />
@@ -106,7 +106,7 @@ export function CodeContextPanel({
         <p className="flex items-center gap-1.5 text-[0.74rem]">
           <GitBranch className="size-3.5 shrink-0 text-faint" />
           {info?.branch ? (
-            <span className="rounded bg-accent-soft px-1.5 py-px font-mono text-[0.72rem] text-accent">
+            <span className="rounded bg-accent-soft px-1.5 py-px font-mono text-[0.72rem] text-accent-text">
               {info.branch}
             </span>
           ) : (
@@ -137,7 +137,7 @@ export function CodeContextPanel({
                   ? l === "trusted"
                     ? "bg-warn/15 text-warn"
                     : l === "strict"
-                      ? "bg-accent-soft text-accent"
+                      ? "bg-accent-soft text-accent-text"
                       : "bg-surface-2 text-fg"
                   : "text-muted hover:text-fg",
               )}

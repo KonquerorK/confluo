@@ -150,7 +150,7 @@ export function OllamaModels() {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="flex items-center gap-2 text-[0.95rem] font-semibold">
-            <Boxes className="size-4 text-accent" /> {t("ollamaModels.title")}
+            <Boxes className="size-4 text-accent-text" /> {t("ollamaModels.title")}
           </h3>
           <p className="mt-1 max-w-[65ch] text-[0.82rem] leading-relaxed text-muted">{t("ollamaModels.intro")}</p>
         </div>
@@ -203,7 +203,7 @@ export function OllamaModels() {
                           ? "text-danger"
                           : r.state === "paused"
                             ? "text-warn"
-                            : "text-accent",
+                            : "text-accent-text",
                     )}
                   >
                     {r.state === "done"
@@ -269,7 +269,7 @@ export function OllamaModels() {
             {models.map((m) => (
               <li key={m.name} className="flex flex-wrap items-center gap-2 px-3 py-2 text-[0.82rem]">
                 <span className="min-w-0 flex-1 truncate font-mono">{m.name}</span>
-                {m.parameterSize ? <span className="shrink-0 rounded bg-accent-soft px-1.5 py-px text-[0.72rem] text-accent">{m.parameterSize}</span> : null}
+                {m.parameterSize ? <span className="shrink-0 rounded bg-accent-soft px-1.5 py-px text-[0.72rem] text-accent-text">{m.parameterSize}</span> : null}
                 {m.quantization ? <span className="shrink-0 font-mono text-[0.72rem] text-faint">{m.quantization}</span> : null}
                 {m.family ? <span className="shrink-0 text-[0.72rem] text-faint">{m.family}</span> : null}
                 <span className="shrink-0 text-[0.74rem] text-faint tabular-nums">{formatBytes(m.size)}</span>

@@ -48,7 +48,7 @@ export function FileCard({ block, onRemove }: { block: ContentBlock; onRemove?: 
         className="flex w-full items-center gap-2 px-2.5 py-1.5 text-[0.8rem] text-muted hover:text-fg"
         title={file.path}
       >
-        <FileText className="size-3.5 shrink-0 text-accent" />
+        <FileText className="size-3.5 shrink-0 text-accent-text" />
         <span className="shrink-0 font-medium text-fg">{t("attach.read")}</span>
         <span className="min-w-0 truncate font-mono">
           <span className="text-faint">{dir}</span>
@@ -122,11 +122,11 @@ export function AttachmentChip({
       {kind === "image" && preview ? (
         <img src={preview} alt="" className="size-6 rounded object-cover" />
       ) : kind === "image" ? (
-        <ImageIcon className="size-3.5 text-accent" />
+        <ImageIcon className="size-3.5 text-accent-text" />
       ) : path.includes("/") ? (
-        <Folder className="size-3.5 shrink-0 text-accent" />
+        <Folder className="size-3.5 shrink-0 text-accent-text" />
       ) : (
-        <FileText className="size-3.5 shrink-0 text-accent" />
+        <FileText className="size-3.5 shrink-0 text-accent-text" />
       )}
       <span className="min-w-0 truncate font-mono">{name}</span>
       {lines !== undefined ? <span className="shrink-0 text-faint tabular-nums">{t("attach.lines", { count: lines })}</span> : null}

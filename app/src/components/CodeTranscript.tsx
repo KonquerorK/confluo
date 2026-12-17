@@ -206,7 +206,7 @@ function CodeThinking({
         onClick={() => setOpen((o) => !o)}
         className="cf-press flex w-full items-center gap-2 px-3 py-2 text-left text-[0.82rem] text-muted hover:text-fg"
       >
-        <Sparkles className={cn("size-3.5 shrink-0", streaming && "animate-pulse text-accent")} />
+        <Sparkles className={cn("size-3.5 shrink-0", streaming && "animate-pulse text-accent-text")} />
         <span className={cn("min-w-0 flex-1 truncate", streaming && "cf-shimmer-text font-medium text-fg")}>{label}</span>
         {streaming ? <ThinkingDots /> : null}
         <Chevron open={open} />
@@ -324,7 +324,7 @@ function StepRow({ step, live }: { step: ToolStep; live: boolean }) {
         ) : null}
         <span className="shrink-0" aria-label={running ? t("code.stepsRunning") : failed ? t("code.stepsFailed") : t("code.stepsDone")}>
           {running ? (
-            <Loader2 className="size-3.5 animate-spin text-accent" />
+            <Loader2 className="size-3.5 animate-spin text-accent-text" />
           ) : failed ? (
             <AlertTriangle className="size-3.5 text-danger" />
           ) : (
@@ -388,7 +388,7 @@ function StepGroup({ steps, live }: { steps: ToolStep[]; live: boolean }) {
         className="cf-press flex w-full items-center gap-2 px-3 py-2 text-left text-[0.84rem] text-muted hover:text-fg"
       >
         {live ? (
-          <Loader2 className="size-3.5 shrink-0 animate-spin text-accent" />
+          <Loader2 className="size-3.5 shrink-0 animate-spin text-accent-text" />
         ) : failed ? (
           <AlertTriangle className="size-3.5 shrink-0 text-danger" />
         ) : (
@@ -397,7 +397,7 @@ function StepGroup({ steps, live }: { steps: ToolStep[]; live: boolean }) {
         <span className="min-w-0 flex-1 truncate font-medium text-fg">
           {t("code.stepCount", { count: steps.length })}
         </span>
-        <span className={cn("shrink-0 text-[0.76rem]", live ? "cf-shimmer-text text-accent" : failed ? "text-danger" : "text-muted")}>
+        <span className={cn("shrink-0 text-[0.76rem]", live ? "cf-shimmer-text text-accent-text" : failed ? "text-danger" : "text-muted")}>
           {live ? t("code.stepsRunning") : failed ? t("code.stepsFailed") : t("code.stepsDone")}
         </span>
         <Chevron open={open} />

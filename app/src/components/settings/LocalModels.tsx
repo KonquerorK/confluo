@@ -142,7 +142,7 @@ export function LocalModels() {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="flex items-center gap-2 text-[0.95rem] font-semibold">
-            <HardDrive className="size-4 text-accent" /> {t("local.title")}
+            <HardDrive className="size-4 text-accent-text" /> {t("local.title")}
           </h3>
           <p className="mt-1 max-w-[65ch] text-[0.82rem] leading-relaxed text-muted">{t("local.intro")}</p>
         </div>
@@ -196,7 +196,7 @@ export function LocalModels() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex min-w-0 items-center gap-2">
-                    <Loader2 className="size-3.5 shrink-0 animate-spin text-accent" />
+                    <Loader2 className="size-3.5 shrink-0 animate-spin text-accent-text" />
                     <span className="truncate">
                       {p.error ? t("local.engineError") : t("local.engineDownload", { name: p.name })}
                     </span>
@@ -253,7 +253,7 @@ export function LocalModels() {
                       {m.path}
                     </p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[0.72rem]">
-                      <span className="rounded bg-accent-soft px-1.5 py-px font-mono text-accent">{m.format}</span>
+                      <span className="rounded bg-accent-soft px-1.5 py-px font-mono text-accent-text">{m.format}</span>
                       {m.quantization ? (
                         <span className="rounded border border-border px-1.5 py-px font-mono text-muted">
                           {m.quantization}

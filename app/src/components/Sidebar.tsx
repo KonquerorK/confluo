@@ -252,7 +252,7 @@ export function Sidebar() {
               onClick={() => setActive(null)}
               className="cf-press flex items-center gap-2 rounded px-2 py-1.5 text-left text-[0.84rem] text-fg transition-colors hover:bg-hover"
             >
-              <Plus className="size-3.5 text-accent" /> {t("code.newSession")}
+              <Plus className="size-3.5 text-accent-text" /> {t("code.newSession")}
             </button>
             <button
               type="button"
@@ -264,7 +264,7 @@ export function Sidebar() {
           </div>
         ) : null}
         <div className="group/search relative">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint transition-colors duration-200 group-focus-within/search:text-accent" />
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint transition-colors duration-200 group-focus-within/search:text-accent-text" />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}

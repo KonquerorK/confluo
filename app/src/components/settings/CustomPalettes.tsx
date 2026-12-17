@@ -237,7 +237,7 @@ export function CustomPalettes({
                     onClick={addColor}
                     aria-label={t("appearance.customAddColor")}
                     title={t("appearance.customAddColor")}
-                    className="cf-press flex size-9 items-center justify-center rounded-full border border-dashed border-border-strong text-faint hover:border-accent hover:text-accent"
+                    className="cf-press flex size-9 items-center justify-center rounded-full border border-dashed border-border-strong text-faint hover:border-accent hover:text-accent-text"
                   >
                     <Plus className="size-4" />
                   </button>

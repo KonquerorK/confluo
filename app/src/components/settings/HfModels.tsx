@@ -252,7 +252,7 @@ export function HfModels() {
                               className="flex items-center gap-3 rounded-[var(--radius)] border border-border bg-surface px-2.5 py-1.5 text-[0.82rem]"
                             >
                               {f.quant ? (
-                                <span className="rounded bg-accent-soft px-1.5 py-px font-mono text-[0.72rem] text-accent">
+                                <span className="rounded bg-accent-soft px-1.5 py-px font-mono text-[0.72rem] text-accent-text">
                                   {f.quant}
                                 </span>
                               ) : null}

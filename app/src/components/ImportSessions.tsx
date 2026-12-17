@@ -126,7 +126,7 @@ export function ImportSessionsDialog({
               return (
                 <div key={source} className="mb-4">
                   <div className="flex items-center gap-2 px-1 pb-1.5">
-                    <History className="size-3.5 text-accent" />
+                    <History className="size-3.5 text-accent-text" />
                     <span className="text-[0.72rem] font-semibold tracking-wider text-faint uppercase">
                       {t(`sessions.sources.${source}`)}
                     </span>

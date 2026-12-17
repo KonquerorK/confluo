@@ -142,7 +142,7 @@ function CodeBlock({
           )}
         </span>
         {writing ? (
-          <span className="flex items-center gap-1.5 text-[0.72rem] text-accent" role="status">
+          <span className="flex items-center gap-1.5 text-[0.72rem] text-accent-text" role="status">
             <PenLine className="size-3.5 animate-pulse" />
             {t("code.writing", { count: lines })}
           </span>

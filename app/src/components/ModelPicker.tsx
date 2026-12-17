@@ -88,7 +88,7 @@ export function ModelPicker({
                           "data-[selected=true]:bg-hover data-[disabled=true]:opacity-40",
                         )}
                       >
-                        <Check className={cn("size-3.5 shrink-0", m.id === value ? "text-accent" : "invisible")} />
+                        <Check className={cn("size-3.5 shrink-0", m.id === value ? "text-accent-text" : "invisible")} />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-fg">{m.displayName}</span>
                           <span className="block truncate font-mono text-[0.72rem] text-faint">{m.id}</span>

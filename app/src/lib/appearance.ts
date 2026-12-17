@@ -202,8 +202,9 @@ export function deriveCustomPalette(colors: readonly string[], mode: "dark" | "l
     border: neutral(0.28, 18, dark ? 16.5 : 86),
     borderStrong: neutral(0.3, 20, dark ? 23 : 78),
     fg: neutral(0.12, 12, dark ? 92 : 12),
-    muted: neutral(0.14, 14, dark ? 62 : 38),
-    faint: neutral(0.12, 12, dark ? 43 : 56),
+    muted: neutral(0.14, 14, dark ? 64 : 34),
+    // Contrastes AA sur les surfaces dérivées (≥ 4,5:1).
+    faint: neutral(0.12, 12, dark ? 55 : 40),
     codeBg: neutral(0.22, 14, dark ? 6 : 94),
     tone2,
     tone3,
@@ -244,6 +245,53 @@ export function isHexColor(s: string): boolean {
 }
 
 /** Texte lisible (noir ou blanc) sur une couleur d'accent donnée (contraste WCAG). */
+/** Luminance relative WCAG d'une couleur #rrggbb. */
+export function luminance(hex: string): number {
+  if (!isHexColor(hex)) return 0;
+  const ch = [1, 3, 5].map((i) => {
+    const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * (ch[0] ?? 0) + 0.7152 * (ch[1] ?? 0) + 0.0722 * (ch[2] ?? 0);
+}
+
+/** Rapport de contraste WCAG entre deux couleurs #rrggbb (1 à 21). */
+export function contrastRatio(a: string, b: string): number {
+  const l1 = luminance(a);
+  const l2 = luminance(b);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+/** Mélange deux couleurs #rrggbb (`t` = part de `b`). */
+export function mixHex(a: string, b: string, t: number): string {
+  const mix = (i: number) => {
+    const va = parseInt(a.slice(i, i + 2), 16);
+    const vb = parseInt(b.slice(i, i + 2), 16);
+    return Math.round(va + (vb - va) * t)
+      .toString(16)
+      .padStart(2, "0");
+  };
+  return `#${mix(1)}${mix(3)}${mix(5)}`;
+}
+
+/**
+ * Couleur de texte accentué respectant AA (≥ 5:1) sur la surface secondaire :
+ * l'accent est conservé s'il est déjà lisible, sinon foncé (clair) ou éclairci
+ * (sombre) par paliers.
+ */
+export function accessibleAccentText(accent: string, theme: "dark" | "light"): string {
+  const safe = isHexColor(accent) ? accent.toLowerCase() : "#f2622e";
+  // Surface la plus claire/sombre sur laquelle le texte accentué est posé.
+  const bg = theme === "light" ? "#ebebe8" : "#191b1f";
+  if (contrastRatio(safe, bg) >= 5) return safe;
+  const target = theme === "light" ? "#000000" : "#ffffff";
+  for (let t = 0.05; t <= 1.0001; t += 0.05) {
+    const c = mixHex(safe, target, Math.min(1, t));
+    if (contrastRatio(c, bg) >= 5) return c;
+  }
+  return target;
+}
+
 export function readableOn(hex: string): "#000000" | "#ffffff" {
   if (!isHexColor(hex)) return "#ffffff";
   const ch = [1, 3, 5].map((i) => {
@@ -303,6 +351,7 @@ export function applyAppearance(a: AppearanceSettings, root: HTMLElement = docum
   root.dataset.density = a.density;
   root.style.setProperty("--accent", accent);
   root.style.setProperty("--accent-fg", readableOn(accent));
+  root.style.setProperty("--accent-text", accessibleAccentText(accent, theme));
   root.style.setProperty("--font-ui-stack", stackFor(UI_FONTS, a.fontUi));
   root.style.setProperty("--font-mono-stack", stackFor(MONO_FONTS, a.fontMono));
   const size = Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, Math.round(a.fontSize)));

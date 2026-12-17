@@ -71,7 +71,7 @@ export function EffortPicker({
               <span className="block text-fg">{t(`effort.${key(e)}`)}</span>
               <span className="block text-[0.75rem] text-faint">{t(`effort.${key(e)}Hint`)}</span>
             </span>
-            {e === value ? <Check className="mt-0.5 text-accent" /> : null}
+            {e === value ? <Check className="mt-0.5 text-accent-text" /> : null}
           </MenuItem>
         ))}
       </MenuContent>

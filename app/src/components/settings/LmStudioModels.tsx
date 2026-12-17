@@ -78,7 +78,7 @@ export function LmStudioModels() {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="flex items-center gap-2 text-[0.95rem] font-semibold">
-            <FolderOpen className="size-4 text-accent" /> {t("lmstudio.title")}
+            <FolderOpen className="size-4 text-accent-text" /> {t("lmstudio.title")}
           </h3>
           <p className="mt-1 max-w-[65ch] text-[0.82rem] leading-relaxed text-muted">{t("lmstudio.intro")}</p>
         </div>

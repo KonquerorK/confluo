@@ -1,7 +1,12 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AppearanceSettings, CustomPalette } from "./contract";
 import {
+  ACCENTS,
+  accessibleAccentText,
   applyAppearance,
+  contrastRatio,
   customPalettePreview,
   deriveCustomPalette,
   isHexColor,
@@ -84,6 +89,95 @@ describe("palettes personnalisées", () => {
     const p = customPalettePreview(custom, "dark");
     expect(p).toHaveLength(4);
     expect(p.every(isHexColor)).toBe(true);
+  });
+});
+
+describe("contrastes AA", () => {
+  it("garde tous les jetons de texte lisibles dans les 12 palettes (sombre et clair)", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/styles/globals.css"), "utf8");
+    const re = /\[data-theme="(dark|light)"\](?:\[data-palette="([a-z]+)"\])?\s*\{([^}]*)\}/g;
+    const base: Record<string, Record<string, string>> = { dark: {}, light: {} };
+    const palettes: Record<string, Record<string, string>> = {};
+    for (const m of css.matchAll(re)) {
+      const theme = m[1]!;
+      const name = m[2];
+      const block: Record<string, string> = {};
+      for (const decl of m[3]!.matchAll(/--(c-[a-z0-9-]+|hl-[a-z]+):\s*(#[0-9a-fA-F]{6})/g)) {
+        block[decl[1]!] = decl[2]!;
+      }
+      if (name) palettes[`${theme}:${name}`] = { ...base[theme], ...block };
+      else Object.assign(base[theme]!, block);
+    }
+    const problems: string[] = [];
+    const check = (label: string, fg: string | undefined, bg: string, min: number) => {
+      if (!fg || !isHexColor(fg)) return;
+      const ratio = contrastRatio(fg, bg);
+      if (ratio < min) problems.push(`${label} ${fg} sur ${bg} = ${ratio.toFixed(2)} < ${min}`);
+    };
+    const hlTokens = ["hl-keyword", "hl-string", "hl-number", "hl-comment", "hl-title", "hl-attr", "hl-type"];
+    for (const [key, t] of Object.entries(palettes)) {
+      const theme = key.split(":")[0]!;
+      const codeBg = t["code-bg"];
+      if (codeBg) {
+        for (const token of hlTokens) {
+          check(`${key} ${token} sur code-bg`, base[theme]![token], codeBg, 4.5);
+        }
+      }
+      const mix = (fg: string, t2: string, f: number) => {
+        const ch = (i: number) =>
+          Math.round(
+            parseInt(fg.slice(i, i + 2), 16) * f + parseInt(t2.slice(i, i + 2), 16) * (1 - f),
+          )
+            .toString(16)
+            .padStart(2, "0");
+        return `#${ch(1)}${ch(3)}${ch(5)}`;
+      };
+      for (const surface of ["c-surface", "c-surface-2"]) {
+        const bg = t[surface];
+        if (!bg) continue;
+        for (const token of ["c-fg", "c-muted", "c-faint", "c-ok", "c-warn", "c-danger"]) {
+          check(`${key} ${token}`, t[token], bg, token === "c-fg" ? 7 : 4.5);
+        }
+        for (const token of ["c-ok", "c-warn", "c-danger"]) {
+          const tinted = mix(t[token]!, bg, 0.1);
+          check(`${key} ${token} sur fond 10%`, t[token], tinted, 4.5);
+        }
+      }
+      const bg = t["c-bg"];
+      if (bg) {
+        for (const token of ["c-fg", "c-muted", "c-faint", "c-ok", "c-warn", "c-danger"]) {
+          check(`${key} ${token} sur fond`, t[token], bg, token === "c-fg" ? 7 : 4.5);
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it("rend le texte accentué lisible sur les deux thèmes", () => {
+    for (const accent of ACCENTS) {
+      expect(contrastRatio(accessibleAccentText(accent, "light"), "#ebebe8")).toBeGreaterThanOrEqual(5);
+      expect(contrastRatio(accessibleAccentText(accent, "dark"), "#191b1f")).toBeGreaterThanOrEqual(5);
+    }
+  });
+
+  it("garde les textes secondaires lisibles dans les palettes dérivées", () => {
+    for (const colors of [["#0ea5e9"], ["#e5484d", "#22d3ee"], ["#111111", "#f5f5f5", "#7c3aed"]]) {
+      const dark = deriveCustomPalette(colors, "dark");
+      expect(contrastRatio(dark.faint, dark.surface2)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(dark.muted, dark.surface2)).toBeGreaterThanOrEqual(4.5);
+      const light = deriveCustomPalette(colors, "light");
+      expect(contrastRatio(light.faint, light.surface2)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(light.muted, light.surface2)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("publie --accent-text selon le thème", () => {
+    const root = document.documentElement;
+    applyAppearance(settings({ theme: "light", accent: "#f2622e" }), root);
+    const lightText = root.style.getPropertyValue("--accent-text");
+    expect(contrastRatio(lightText, "#ebebe8")).toBeGreaterThanOrEqual(5);
+    applyAppearance(settings({ theme: "dark", accent: "#f2622e" }), root);
+    expect(root.style.getPropertyValue("--accent-text")).toBe("#f2622e");
   });
 });
 
