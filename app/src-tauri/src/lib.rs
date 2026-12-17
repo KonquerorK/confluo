@@ -8,6 +8,7 @@ pub mod commands;
 pub mod context;
 pub mod downloads;
 pub mod error;
+pub mod fonts;
 pub mod hub;
 pub mod integrations;
 pub mod local;
@@ -170,6 +171,7 @@ pub fn run() {
             commands::tts_speak,
             commands::tts_stop,
             commands::code_context,
+            commands::read_font_file,
             commands::test_integration,
             commands::test_openai_endpoint,
             commands::hub_search,

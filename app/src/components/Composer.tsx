@@ -350,7 +350,7 @@ export function Composer({
         <div className="flex items-center gap-1 px-2 pb-2">
           <Menu>
             <MenuTrigger asChild>
-              <Button size="icon-sm" variant="ghost" aria-label={t("attach.add")} title={t("attach.add")} disabled={reading}>
+              <Button size="icon-sm" variant="ghost" aria-label={t("attach.add")} data-tip={t("attach.add")} disabled={reading}>
                 <Paperclip className={reading ? "animate-pulse" : undefined} />
               </Button>
             </MenuTrigger>
@@ -370,7 +370,7 @@ export function Composer({
                 variant="ghost"
                 onClick={stopDictation}
                 aria-label={t("voice.stopDictate")}
-                title={t("voice.stopDictate")}
+                data-tip={t("voice.stopDictate")}
                 className="gap-1.5 text-danger tabular-nums"
               >
                 <span className="size-2 animate-pulse rounded-full bg-danger" />
@@ -383,7 +383,7 @@ export function Composer({
                 onClick={() => void startDictation()}
                 disabled={transcribing || streaming}
                 aria-label={t("voice.dictate")}
-                title={t("voice.dictate")}
+                data-tip={t("voice.dictate")}
               >
                 {transcribing ? <Loader2 className="animate-spin" /> : <Mic />}
               </Button>
@@ -396,11 +396,11 @@ export function Composer({
             {sendOnEnter ? t("composer.hintEnter") : t("composer.hintCtrlEnter")}
           </span>
           {streaming ? (
-            <Button size="icon" variant="outline" onClick={onStop} aria-label={t("composer.stop")} title={t("composer.stop")}>
+            <Button size="icon" variant="outline" onClick={onStop} aria-label={t("composer.stop")} data-tip={t("composer.stop")}>
               <Square className="fill-current" />
             </Button>
           ) : (
-            <Button size="icon" variant="accent" disabled={!canSend} onClick={submit} aria-label={t("composer.send")} title={t("composer.send")}>
+            <Button size="icon" variant="accent" disabled={!canSend} onClick={submit} aria-label={t("composer.send")} data-tip={t("composer.send")}>
               <ArrowUp />
             </Button>
           )}

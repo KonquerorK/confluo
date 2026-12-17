@@ -96,6 +96,7 @@ export const api = {
   pullModel: (name: string, providerId?: string | null) =>
     call("pull_model", { name, providerId: providerId ?? null }),
   cancelPull: (pullId: string) => call("cancel_pull", { pullId }),
+  readFontFile: (path: string) => call("read_font_file", { path }),
   hubSearch: (source: Args<"hub_search">["source"], query: string) => call("hub_search", { source, query }),
   hubFiles: (source: Args<"hub_files">["source"], repo: string) => call("hub_files", { source, repo }),
   ollamaInstalled: (providerId?: string | null) => call("ollama_installed", { providerId: providerId ?? null }),

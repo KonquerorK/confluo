@@ -266,7 +266,14 @@ export function ChatView() {
     <div className="flex min-w-0 flex-1">
     <main ref={mainRef} className="relative flex min-w-0 flex-1 flex-col bg-bg">
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
-        <Button size="icon" variant="ghost" onClick={toggleSidebar} aria-label={t("chat.toggleSidebar")}>
+        <Button
+          size="icon"
+          variant="ghost"
+          onClick={toggleSidebar}
+          aria-label={t("chat.toggleSidebar")}
+          data-tip={t("chat.toggleSidebar")}
+          data-tip-below
+        >
           <PanelLeft />
         </Button>
         <h1 className="min-w-0 truncate text-[0.92rem] font-medium">{title}</h1>
@@ -300,7 +307,8 @@ export function ChatView() {
             onClick={toggleContext}
             aria-pressed={contextOpen}
             aria-label={t("chat.context")}
-            title={t("chat.context")}
+            data-tip={t("chat.context")}
+            data-tip-below
             className={cn("tabular-nums", contextOpen && "bg-hover text-fg")}
           >
             <ContextRing ratio={usage.max > 0 ? usage.used / usage.max : 0} />

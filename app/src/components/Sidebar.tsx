@@ -204,7 +204,14 @@ export function Sidebar() {
             >
               <History />
             </Button>
-            <Button size="icon" variant="ghost" onClick={() => setActive(null)} title={t("sidebar.new")} aria-label={t("sidebar.new")}>
+            <Button
+              size="icon"
+              variant="ghost"
+              onClick={() => setActive(null)}
+              data-tip={t("sidebar.new")}
+              data-tip-below
+              aria-label={t("sidebar.new")}
+            >
               <Plus />
             </Button>
           </>
@@ -288,7 +295,13 @@ export function Sidebar() {
             {running ? `:${server.data?.port ?? ""}/v1` : t("server.stopped")}
           </span>
         </button>
-        <Button size="icon" variant="ghost" onClick={() => openSettings()} title={t("settings.title")} aria-label={t("settings.title")}>
+        <Button
+          size="icon"
+          variant="ghost"
+          onClick={() => openSettings()}
+          data-tip={t("settings.title")}
+          aria-label={t("settings.title")}
+        >
           <Settings />
         </Button>
       </div>

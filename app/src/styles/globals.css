@@ -59,7 +59,7 @@
   --c-border-strong: #33373e;
   --c-fg: #e4e5e8;
   --c-muted: #9097a1;
-  --c-faint: #5f6570;
+  --c-faint: #7e8592;
   --c-danger: #f05252;
   --c-ok: #3fb67a;
   --c-warn: #e0a83a;
@@ -83,7 +83,7 @@
   --c-border-strong: #c9c9c3;
   --c-fg: #1b1c1e;
   --c-muted: #5d6169;
-  --c-faint: #8f939a;
+  --c-faint: #6a6f77;
   --c-danger: #c9302c;
   --c-ok: #1d8a54;
   --c-warn: #a86d00;
@@ -108,7 +108,7 @@
   --c-border: #1f2a3e;
   --c-border-strong: #2d3b55;
   --c-muted: #8b98b2;
-  --c-faint: #56627a;
+  --c-faint: #79869f;
   --code-bg: #0c111c;
   --tone-2: #5b8cff;
   --tone-3: #39c5e0;
@@ -121,7 +121,7 @@
   --c-border: #d3dceb;
   --c-border-strong: #bccadf;
   --c-muted: #55617a;
-  --c-faint: #8792a8;
+  --c-faint: #5f6a80;
   --code-bg: #edf1f8;
   --tone-2: #2f66e0;
   --tone-3: #0e8fae;
@@ -134,7 +134,7 @@
   --c-border: #212d25;
   --c-border-strong: #2f4035;
   --c-muted: #8fa396;
-  --c-faint: #5a6b60;
+  --c-faint: #7a8d81;
   --code-bg: #0d130f;
   --tone-2: #4cc38a;
   --tone-3: #c7b25a;
@@ -147,7 +147,7 @@
   --c-border: #d4dfd2;
   --c-border-strong: #bccdb9;
   --c-muted: #56665a;
-  --c-faint: #8a9a8d;
+  --c-faint: #62736a;
   --code-bg: #eef3ec;
   --tone-2: #1f8a55;
   --tone-3: #96760f;
@@ -161,7 +161,7 @@
   --c-border-strong: #41392e;
   --c-fg: #ece6dc;
   --c-muted: #a69b8a;
-  --c-faint: #6e6457;
+  --c-faint: #8b8173;
   --code-bg: #15120f;
   --tone-2: #e0a458;
   --tone-3: #c46f4b;
@@ -175,7 +175,7 @@
   --c-border-strong: #c9bca6;
   --c-fg: #231e17;
   --c-muted: #6b604f;
-  --c-faint: #9a8f7d;
+  --c-faint: #726a5c;
   --code-bg: #f2ece1;
   --tone-2: #b9741c;
   --tone-3: #a84b2a;
@@ -188,7 +188,7 @@
   --c-border: #2a2135;
   --c-border-strong: #3b2f4b;
   --c-muted: #a294b3;
-  --c-faint: #695d79;
+  --c-faint: #897c9c;
   --code-bg: #120e17;
   --tone-2: #a47cf3;
   --tone-3: #e46fb0;
@@ -201,7 +201,7 @@
   --c-border: #dbd2e8;
   --c-border-strong: #c6b9da;
   --c-muted: #645877;
-  --c-faint: #9488a6;
+  --c-faint: #6c627c;
   --code-bg: #f1edf6;
   --tone-2: #7349d6;
   --tone-3: #c0347f;
@@ -215,7 +215,7 @@
   --c-border-strong: #2c2c2c;
   --c-fg: #f2f2f2;
   --c-muted: #9a9a9a;
-  --c-faint: #5c5c5c;
+  --c-faint: #858585;
   --code-bg: #050505;
   --tone-2: #8f8f8f;
   --tone-3: #d4d4d4;
@@ -229,7 +229,7 @@
   --c-border-strong: #cccccc;
   --c-fg: #0a0a0a;
   --c-muted: #555555;
-  --c-faint: #8c8c8c;
+  --c-faint: #666666;
   --code-bg: #f5f5f5;
   --tone-2: #555555;
   --tone-3: #222222;
@@ -243,7 +243,7 @@
   --c-border-strong: #2d3742;
   --c-fg: #e2e7ec;
   --c-muted: #94a1ad;
-  --c-faint: #5d6874;
+  --c-faint: #7f8b98;
   --code-bg: #0e1216;
   --tone-2: #7aa2c8;
   --tone-3: #93b8a8;
@@ -257,7 +257,7 @@
   --c-border-strong: #bccad7;
   --c-fg: #15191e;
   --c-muted: #52606e;
-  --c-faint: #8693a0;
+  --c-faint: #64717e;
   --code-bg: #eff3f6;
   --tone-2: #3f6a99;
   --tone-3: #3f7d6a;
@@ -271,7 +271,7 @@
   --c-border-strong: #383f47;
   --c-fg: #ece8e3;
   --c-muted: #a79f97;
-  --c-faint: #6e675f;
+  --c-faint: #8b837a;
   --code-bg: #121417;
   --tone-2: #d8b4a0;
   --tone-3: #a6b8d4;
@@ -285,7 +285,7 @@
   --c-border-strong: #cbc4b9;
   --c-fg: #1d1a17;
   --c-muted: #655e56;
-  --c-faint: #97908a;
+  --c-faint: #716b65;
   --code-bg: #f3f0ec;
   --tone-2: #9c5a3c;
   --tone-3: #4a6a99;
@@ -299,7 +299,7 @@
   --c-border-strong: #3d3427;
   --c-fg: #efe7d9;
   --c-muted: #a99c87;
-  --c-faint: #70675a;
+  --c-faint: #8d8375;
   --code-bg: #15100a;
   --tone-2: #e9b949;
   --tone-3: #e07a3f;
@@ -313,7 +313,7 @@
   --c-border-strong: #cfbe9e;
   --c-fg: #221c11;
   --c-muted: #6a5f4a;
-  --c-faint: #9b907a;
+  --c-faint: #746b5c;
   --code-bg: #f6f0e3;
   --tone-2: #a86a0a;
   --tone-3: #b04f1c;
@@ -327,7 +327,7 @@
   --c-border-strong: #1e4341;
   --c-fg: #dff0ee;
   --c-muted: #86a6a2;
-  --c-faint: #4f6b68;
+  --c-faint: #75918e;
   --code-bg: #081312;
   --tone-2: #2ec4b6;
   --tone-3: #3d8bfd;
@@ -341,7 +341,7 @@
   --c-border-strong: #a7cbc7;
   --c-fg: #0b1c1a;
   --c-muted: #436460;
-  --c-faint: #7a9995;
+  --c-faint: #587672;
   --code-bg: #e8f4f2;
   --tone-2: #0f8c80;
   --tone-3: #1f63c9;
@@ -355,7 +355,7 @@
   --c-border-strong: #452838;
   --c-fg: #f3e3e7;
   --c-muted: #b3949e;
-  --c-faint: #785e68;
+  --c-faint: #987e88;
   --code-bg: #160a0f;
   --tone-2: #f0657f;
   --tone-3: #f0a35e;
@@ -369,7 +369,7 @@
   --c-border-strong: #d9adb9;
   --c-fg: #210f14;
   --c-muted: #6f4e58;
-  --c-faint: #a1848c;
+  --c-faint: #7b6068;
   --code-bg: #f8eef0;
   --tone-2: #c22a4c;
   --tone-3: #b3651a;
@@ -383,7 +383,7 @@
   --c-border-strong: #2d3759;
   --c-fg: #e3e6f5;
   --c-muted: #969dbc;
-  --c-faint: #606788;
+  --c-faint: #8087a6;
   --code-bg: #0c0f1a;
   --tone-2: #7f7df7;
   --tone-3: #4fd1c5;
@@ -397,7 +397,7 @@
   --c-border-strong: #bcc3e2;
   --c-fg: #12142a;
   --c-muted: #545a7d;
-  --c-faint: #8b90ad;
+  --c-faint: #636882;
   --code-bg: #f0f0fa;
   --tone-2: #5450d6;
   --tone-3: #188f84;
@@ -622,4 +622,51 @@ html.cf-theme-transition *::after {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ---------- Infobulles légères (attribut data-tip) ----------
+   Placées en haut de l'élément, affichées au survol et au focus clavier ;
+   sans animation quand les animations sont désactivées. */
+[data-tip] {
+  position: relative;
+}
+[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  translate: -50% 0;
+  z-index: 60;
+  max-width: 18rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--c-border-strong);
+  background: var(--c-surface-2);
+  color: var(--c-fg);
+  font-family: var(--font-ui-stack);
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.22);
+}
+[data-tip-below]::after {
+  bottom: auto;
+  top: calc(100% + 6px);
+}
+[data-tip]:hover::after,
+[data-tip]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+}
+[data-motion="on"] [data-tip]::after {
+  transition: opacity var(--dur-fast) ease, translate var(--dur-fast) var(--ease-out);
+  translate: -50% 3px;
+}
+[data-motion="on"] [data-tip]:hover::after,
+[data-motion="on"] [data-tip]:focus-visible::after {
+  translate: -50% 0;
 }

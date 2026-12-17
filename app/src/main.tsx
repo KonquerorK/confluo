@@ -16,8 +16,12 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./i18n";
 import { api, isTauri } from "./lib/api";
+import { registerCustomFonts } from "./lib/customFonts";
 import { createQueryClient } from "./lib/queries";
 import { useUi, type SettingsTab } from "./lib/store";
+
+// Polices personnalisées importées par l'utilisateur (stockage local).
+void registerCustomFonts();
 
 const queryClient = createQueryClient();
 const root = document.getElementById("root");

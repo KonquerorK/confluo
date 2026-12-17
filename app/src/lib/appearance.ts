@@ -3,6 +3,7 @@
  * `data-theme` / `data-density` sur <html>). Polices 100 % locales (@fontsource).
  */
 import type { AppearanceSettings, CustomPalette, Theme } from "./contract";
+import { customFontStack } from "./customFonts";
 
 export interface FontOption {
   /** Nom persisté dans les réglages. */
@@ -255,6 +256,8 @@ export function readableOn(hex: string): "#000000" | "#ffffff" {
 }
 
 function stackFor(list: FontOption[], name: string): string {
+  const custom = customFontStack(name);
+  if (custom) return custom;
   return (list.find((f) => f.name === name) ?? list[0]!).stack;
 }
 

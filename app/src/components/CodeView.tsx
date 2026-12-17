@@ -350,7 +350,14 @@ export function CodeView() {
   return (
     <main className="flex min-w-0 flex-1 flex-col bg-bg">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
-        <Button size="icon" variant="ghost" onClick={toggleSidebar} aria-label={t("chat.toggleSidebar")}>
+        <Button
+          size="icon"
+          variant="ghost"
+          onClick={toggleSidebar}
+          aria-label={t("chat.toggleSidebar")}
+          data-tip={t("chat.toggleSidebar")}
+          data-tip-below
+        >
           <PanelLeft />
         </Button>
         <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[0.88rem]">
@@ -380,7 +387,8 @@ export function CodeView() {
             variant="ghost"
             onClick={() => setPanelOpen((v) => !v)}
             aria-label={t("code.context.toggle")}
-            title={t("code.context.toggle")}
+            data-tip={t("code.context.toggle")}
+            data-tip-below
             aria-pressed={panelOpen}
           >
             <PanelRight />

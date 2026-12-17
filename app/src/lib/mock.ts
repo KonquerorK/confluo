@@ -796,6 +796,14 @@ const impl: Impl = {
     state.hubDownloads.delete(id);
     return null;
   },
+  read_font_file: ({ path }) => {
+    const trimmed = path.trim();
+    if (!/\.(woff2|woff|ttf|otf)$/i.test(trimmed)) {
+      throw { code: "invalid_request", message: "format de police non pris en charge (woff2, woff, ttf, otf)" };
+    }
+    const name = (trimmed.split(/[\\/]/).pop() ?? "Police").replace(/\.[^.]+$/, "");
+    return { name, base64: "", sizeBytes: 4096 };
+  },
   test_integration: ({ id }) => {
     if (id === "rovodev") {
       const r = state.rovo;

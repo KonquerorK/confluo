@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Blocks, Cable, Check, Copy, HardDrive, KeyRound, Monitor, Moon, Palette, Plug, Server, Shield, SlidersHorizontal, Sun, Volume2 } from "lucide-react";
+import { Blocks, Cable, Check, Copy, HardDrive, KeyRound, Monitor, Moon, Palette, Plug, Server, Shield, SlidersHorizontal, Sun, Trash2, Upload, Volume2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, toAppError } from "@/lib/api";
@@ -16,10 +16,20 @@ import {
 } from "@/lib/appearance";
 import type { Dict } from "@/i18n/fr";
 import type { AppSettings, AppearanceSettings } from "@/lib/contract";
+import {
+  CUSTOM_FONT_PREFIX,
+  loadCustomFonts,
+  makeCustomFont,
+  registerCustomFonts,
+  saveCustomFonts,
+  type CustomFont,
+} from "@/lib/customFonts";
+import { pickFile } from "@/lib/picker";
 import { keys, useModels, useSaveSettings, useServerStatus, useSettings } from "@/lib/queries";
 import { useUi, type SettingsTab } from "@/lib/store";
 import { cn, copyText } from "@/lib/utils";
 import { Button } from "../ui/button";
+import { NumberStepper } from "../ui/number-stepper";
 import { Field, Input, Select } from "../ui/input";
 import { Dialog, DialogContent, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/overlay";
 import { CustomPalettes } from "./CustomPalettes";
@@ -146,6 +156,41 @@ function AppearanceTab({ s, update }: { s: AppSettings; update: Update }) {
     update((x) => ({ ...x, appearance: { ...x.appearance, ...patch } }));
   const [hex, setHex] = useState(a.accent);
   useEffect(() => setHex(a.accent), [a.accent]);
+  const [customFonts, setCustomFonts] = useState<CustomFont[]>(() => loadCustomFonts());
+  const [fontError, setFontError] = useState<string | null>(null);
+  const [fontBusy, setFontBusy] = useState(false);
+
+  const importFont = async (target: "ui" | "mono") => {
+    setFontError(null);
+    const path = await pickFile({
+      title: t("appearance.pickFont"),
+      filters: [{ name: t("appearance.fontFiles"), extensions: ["woff2", "woff", "ttf", "otf"] }],
+    });
+    if (!path) return;
+    setFontBusy(true);
+    try {
+      const file = await api.readFontFile(path);
+      const font = makeCustomFont(file.name, file.base64, file.sizeBytes);
+      await registerCustomFonts([font]);
+      const next = [...customFonts, font];
+      setCustomFonts(next);
+      saveCustomFonts(next);
+      set(target === "ui" ? { fontUi: `${CUSTOM_FONT_PREFIX}${font.id}` } : { fontMono: `${CUSTOM_FONT_PREFIX}${font.id}` });
+    } catch (e) {
+      setFontError(toAppError(e).message);
+    } finally {
+      setFontBusy(false);
+    }
+  };
+
+  const removeFont = (id: string) => {
+    const next = customFonts.filter((f) => f.id !== id);
+    setCustomFonts(next);
+    saveCustomFonts(next);
+    const value = `${CUSTOM_FONT_PREFIX}${id}`;
+    if (a.fontUi === value) set({ fontUi: "Inter" });
+    if (a.fontMono === value) set({ fontMono: "JetBrains Mono" });
+  };
 
   return (
     <div>
@@ -234,6 +279,11 @@ function AppearanceTab({ s, update }: { s: AppSettings; update: Update }) {
               {f.name}
             </option>
           ))}
+          {customFonts.map((f) => (
+            <option key={f.id} value={`${CUSTOM_FONT_PREFIX}${f.id}`} style={{ fontFamily: `"${f.family}"` }}>
+              {f.name} ({t("appearance.customTag")})
+            </option>
+          ))}
         </Select>
       </Field>
       <Field label={t("appearance.fontMono")} htmlFor="ap-mono">
@@ -243,18 +293,74 @@ function AppearanceTab({ s, update }: { s: AppSettings; update: Update }) {
               {f.name}
             </option>
           ))}
+          {customFonts.map((f) => (
+            <option key={f.id} value={`${CUSTOM_FONT_PREFIX}${f.id}`} style={{ fontFamily: `"${f.family}"` }}>
+              {f.name} ({t("appearance.customTag")})
+            </option>
+          ))}
         </Select>
       </Field>
+      <Field label={t("appearance.customFonts")} hint={t("appearance.customFontsHint")} stacked>
+        <div className="flex flex-col gap-2">
+          {customFonts.length ? (
+            <ul className="flex flex-col gap-1">
+              {customFonts.map((f) => (
+                <li
+                  key={f.id}
+                  className="flex items-center gap-2 rounded-[var(--radius)] border border-border bg-surface px-2.5 py-1.5 text-[0.82rem]"
+                >
+                  <span className="min-w-0 flex-1 truncate font-medium">{f.name}</span>
+                  <span className="shrink-0 text-[0.72rem] text-faint tabular-nums">
+                    {Math.max(1, Math.round(f.sizeBytes / 1024))} Ko
+                  </span>
+                  <Button
+                    size="sm"
+                    variant={a.fontUi === `${CUSTOM_FONT_PREFIX}${f.id}` ? "accent" : "outline"}
+                    onClick={() => set({ fontUi: `${CUSTOM_FONT_PREFIX}${f.id}` })}
+                  >
+                    {t("appearance.useFont")}
+                  </Button>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={`${t("common.delete")} ${f.name}`}
+                    title={t("common.delete")}
+                    onClick={() => removeFont(f.id)}
+                  >
+                    <Trash2 />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[0.8rem] text-faint">{t("appearance.customFontsEmpty")}</p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" disabled={fontBusy} onClick={() => void importFont("ui")}>
+              <Upload /> {t("appearance.importFont")}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={fontBusy} onClick={() => void importFont("mono")}>
+              <Upload /> {t("appearance.importMonoFont")}
+            </Button>
+          </div>
+          {fontError ? (
+            <p role="alert" className="text-[0.8rem] text-danger">
+              {fontError}
+            </p>
+          ) : null}
+        </div>
+      </Field>
       <Field label={t("appearance.fontSize")} hint={`${a.fontSize} px`} htmlFor="ap-size">
-        <input
+        <NumberStepper
           id="ap-size"
-          type="range"
+          label={t("appearance.fontSize")}
+          value={a.fontSize}
           min={FONT_SIZE_MIN}
           max={FONT_SIZE_MAX}
           step={1}
-          value={a.fontSize}
-          onChange={(e) => set({ fontSize: Number(e.target.value) })}
-          className="w-48 accent-[var(--accent)]"
+          unit="px"
+          presets={[12, 14, 16, 18].map((px) => ({ label: `${px} px`, value: px }))}
+          onChange={(fontSize) => set({ fontSize })}
         />
       </Field>
       <Field label={t("appearance.density")}>

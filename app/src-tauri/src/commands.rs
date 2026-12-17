@@ -558,6 +558,19 @@ pub async fn code_stop(state: S<'_>, conversation_id: String) -> CmdResult<()> {
     Ok(())
 }
 
+/// Lit une police personnalisée choisie sur le disque (woff2/woff/ttf/otf,
+/// ≤ 1,5 Mo) et la renvoie en base64 pour la FontFace API de la vue.
+#[tauri::command]
+pub async fn read_font_file(path: String) -> CmdResult<crate::fonts::FontFile> {
+    let trimmed = path.trim().to_string();
+    if trimmed.is_empty() {
+        return Err(CmdError::invalid("chemin de police vide"));
+    }
+    tokio::task::spawn_blocking(move || crate::fonts::read_font(std::path::Path::new(&trimmed)))
+        .await
+        .map_err(|e| CmdError::new("internal", e.to_string()))?
+}
+
 // ---------- Contexte du mode Code ----------
 
 /// Serveur MCP tel qu'affiché dans le panneau de contexte du mode Code.

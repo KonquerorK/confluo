@@ -237,6 +237,13 @@ export interface EndpointTest {
 
 export type SessionSource = "free-pi" | "pi" | "rovodev";
 
+/** Police personnalisée importée depuis le disque. */
+export interface FontFile {
+  name: string;
+  base64: string;
+  sizeBytes: number;
+}
+
 export type McpKind = "stdio" | "http";
 
 export interface McpServerConfig {
@@ -535,6 +542,8 @@ export interface Commands {
   /** Importe un contenu `claude_desktop_config.json` (clé mcpServers). */
   mcp_import_config: [{ configJson: string }, McpServerView[]];
   mcp_refresh: [Record<string, never>, McpServerView[]];
+  /** Lit une police personnalisée sur le disque (woff2/woff/ttf/otf). */
+  read_font_file: [{ path: string }, FontFile];
   /** Transcrit un enregistrement audio (base64) en texte (dictée). */
   transcribe_audio: [{ audioBase64: string; mimeType: string }, string];
   save_download: [{ filename: string; content: string }, string];

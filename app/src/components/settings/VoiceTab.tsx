@@ -17,6 +17,7 @@ import {
   whisperPhaseLabelKey,
 } from "@/lib/whisper";
 import { Button } from "../ui/button";
+import { NumberStepper } from "../ui/number-stepper";
 import { Field, Input, Select } from "../ui/input";
 import { Switch } from "../ui/overlay";
 
@@ -109,15 +110,17 @@ export function VoiceTab({ s, update }: { s: AppSettings; update: Update }) {
         </Select>
       </Field>
       <Field label={t("voice.rate")} hint={`× ${v.rate.toFixed(1)}`} htmlFor="vo-rate">
-        <input
+        <NumberStepper
           id="vo-rate"
-          type="range"
+          label={t("voice.rate")}
+          value={v.rate}
           min={0.5}
           max={2}
           step={0.1}
-          value={v.rate}
-          onChange={(e) => set({ rate: Number(e.target.value) })}
-          className="w-48 accent-[var(--accent)]"
+          decimals={1}
+          unit="×"
+          presets={[0.75, 1, 1.5].map((r) => ({ label: `${r.toString().replace(".", ",")}×`, value: r }))}
+          onChange={(rate) => set({ rate })}
         />
       </Field>
       <Field label={t("voice.test")} hint={t("voice.testHint")}>
