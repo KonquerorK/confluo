@@ -31,6 +31,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     fontSize: 14,
     density: "compact",
     palette: "graphite",
+    customPalettes: [],
     animations: true,
   },
   language: "fr",
@@ -507,6 +508,21 @@ const impl: Impl = {
   save_settings: ({ settings }) => {
     if (!/^#[0-9a-fA-F]{6}$/.test(settings.appearance.accent)) {
       throw { code: "invalid_request", message: "Couleur d'accent invalide" };
+    }
+    const custom = settings.appearance.customPalettes ?? [];
+    if (custom.length > 24) {
+      throw { code: "invalid_request", message: "Trop de palettes personnalisées" };
+    }
+    for (const p of custom) {
+      if (
+        !p.id.startsWith("custom-") ||
+        !p.name.trim() ||
+        p.colors.length < 1 ||
+        p.colors.length > 3 ||
+        p.colors.some((c) => !/^#[0-9a-fA-F]{6}$/.test(c))
+      ) {
+        throw { code: "invalid_request", message: "Palette personnalisée invalide" };
+      }
     }
     if (settings.server.port < 1024) {
       throw { code: "invalid_request", message: "Le port du serveur doit être ≥ 1024" };

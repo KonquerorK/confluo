@@ -149,9 +149,19 @@ export interface AppearanceSettings {
   /** px */
   fontSize: number;
   density: Density;
-  /** Palette de tons (graphite, minuit, foret, oled, porcelaine, sable, brume). */
+  /** Palette de tons (graphite, minuit, foret, oled…) ou `custom-<slug>`. */
   palette: string;
+  /** Palettes créées par l'utilisateur (1 à 3 couleurs chacune). */
+  customPalettes: CustomPalette[];
   animations: boolean;
+}
+
+export interface CustomPalette {
+  /** Identifiant `custom-<slug>`. */
+  id: string;
+  name: string;
+  /** 1 à 3 couleurs hex `#rrggbb` ; la première est la couleur primaire. */
+  colors: string[];
 }
 
 export interface ServerSettings {

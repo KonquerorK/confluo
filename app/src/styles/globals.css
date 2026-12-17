@@ -234,6 +234,174 @@
   --tone-2: #555555;
   --tone-3: #222222;
 }
+[data-theme="dark"][data-palette="brume"] {
+  --c-bg: #0c0f12;
+  --c-surface: #12161b;
+  --c-surface-2: #161a20;
+  --c-hover: #1c222a;
+  --c-border: #202730;
+  --c-border-strong: #2d3742;
+  --c-fg: #e2e7ec;
+  --c-muted: #94a1ad;
+  --c-faint: #5d6874;
+  --code-bg: #0e1216;
+  --tone-2: #7aa2c8;
+  --tone-3: #93b8a8;
+}
+[data-theme="light"][data-palette="brume"] {
+  --c-bg: #f6f8fa;
+  --c-surface: #eef2f5;
+  --c-surface-2: #e7ecf1;
+  --c-hover: #dfe6ec;
+  --c-border: #d5dee6;
+  --c-border-strong: #bccad7;
+  --c-fg: #15191e;
+  --c-muted: #52606e;
+  --c-faint: #8693a0;
+  --code-bg: #eff3f6;
+  --tone-2: #3f6a99;
+  --tone-3: #3f7d6a;
+}
+[data-theme="dark"][data-palette="porcelaine"] {
+  --c-bg: #101214;
+  --c-surface: #16181c;
+  --c-surface-2: #1b1e22;
+  --c-hover: #23272c;
+  --c-border: #282d33;
+  --c-border-strong: #383f47;
+  --c-fg: #ece8e3;
+  --c-muted: #a79f97;
+  --c-faint: #6e675f;
+  --code-bg: #121417;
+  --tone-2: #d8b4a0;
+  --tone-3: #a6b8d4;
+}
+[data-theme="light"][data-palette="porcelaine"] {
+  --c-bg: #fbfaf8;
+  --c-surface: #f4f1ed;
+  --c-surface-2: #eeebe6;
+  --c-hover: #e7e3dc;
+  --c-border: #e0dbd3;
+  --c-border-strong: #cbc4b9;
+  --c-fg: #1d1a17;
+  --c-muted: #655e56;
+  --c-faint: #97908a;
+  --code-bg: #f3f0ec;
+  --tone-2: #9c5a3c;
+  --tone-3: #4a6a99;
+}
+[data-theme="dark"][data-palette="ambre"] {
+  --c-bg: #120e08;
+  --c-surface: #17120b;
+  --c-surface-2: #1d1710;
+  --c-hover: #26201a;
+  --c-border: #2b241b;
+  --c-border-strong: #3d3427;
+  --c-fg: #efe7d9;
+  --c-muted: #a99c87;
+  --c-faint: #70675a;
+  --code-bg: #15100a;
+  --tone-2: #e9b949;
+  --tone-3: #e07a3f;
+}
+[data-theme="light"][data-palette="ambre"] {
+  --c-bg: #fdf9f0;
+  --c-surface: #f7f1e4;
+  --c-surface-2: #f2e9d6;
+  --c-hover: #ece1c9;
+  --c-border: #e3d6bb;
+  --c-border-strong: #cfbe9e;
+  --c-fg: #221c11;
+  --c-muted: #6a5f4a;
+  --c-faint: #9b907a;
+  --code-bg: #f6f0e3;
+  --tone-2: #a86a0a;
+  --tone-3: #b04f1c;
+}
+[data-theme="dark"][data-palette="ocean"] {
+  --c-bg: #07110f;
+  --c-surface: #0a1615;
+  --c-surface-2: #0d1d1d;
+  --c-hover: #112727;
+  --c-border: #14302f;
+  --c-border-strong: #1e4341;
+  --c-fg: #dff0ee;
+  --c-muted: #86a6a2;
+  --c-faint: #4f6b68;
+  --code-bg: #081312;
+  --tone-2: #2ec4b6;
+  --tone-3: #3d8bfd;
+}
+[data-theme="light"][data-palette="ocean"] {
+  --c-bg: #f4fbfa;
+  --c-surface: #eaf5f3;
+  --c-surface-2: #e0f0ee;
+  --c-hover: #d4e9e6;
+  --c-border: #c8e1de;
+  --c-border-strong: #a7cbc7;
+  --c-fg: #0b1c1a;
+  --c-muted: #436460;
+  --c-faint: #7a9995;
+  --code-bg: #e8f4f2;
+  --tone-2: #0f8c80;
+  --tone-3: #1f63c9;
+}
+[data-theme="dark"][data-palette="cerise"] {
+  --c-bg: #13090d;
+  --c-surface: #190c12;
+  --c-surface-2: #1f1118;
+  --c-hover: #2a1822;
+  --c-border: #301b27;
+  --c-border-strong: #452838;
+  --c-fg: #f3e3e7;
+  --c-muted: #b3949e;
+  --c-faint: #785e68;
+  --code-bg: #160a0f;
+  --tone-2: #f0657f;
+  --tone-3: #f0a35e;
+}
+[data-theme="light"][data-palette="cerise"] {
+  --c-bg: #fdf6f7;
+  --c-surface: #faeef0;
+  --c-surface-2: #f7e3e8;
+  --c-hover: #f2d8df;
+  --c-border: #ecced7;
+  --c-border-strong: #d9adb9;
+  --c-fg: #210f14;
+  --c-muted: #6f4e58;
+  --c-faint: #a1848c;
+  --code-bg: #f8eef0;
+  --tone-2: #c22a4c;
+  --tone-3: #b3651a;
+}
+[data-theme="dark"][data-palette="aurore"] {
+  --c-bg: #0b0d16;
+  --c-surface: #0f1220;
+  --c-surface-2: #131829;
+  --c-hover: #1a2037;
+  --c-border: #1e2540;
+  --c-border-strong: #2d3759;
+  --c-fg: #e3e6f5;
+  --c-muted: #969dbc;
+  --c-faint: #606788;
+  --code-bg: #0c0f1a;
+  --tone-2: #7f7df7;
+  --tone-3: #4fd1c5;
+}
+[data-theme="light"][data-palette="aurore"] {
+  --c-bg: #f7f7fd;
+  --c-surface: #efeffa;
+  --c-surface-2: #e8eaf7;
+  --c-hover: #dfe2f3;
+  --c-border: #d6daee;
+  --c-border-strong: #bcc3e2;
+  --c-fg: #12142a;
+  --c-muted: #545a7d;
+  --c-faint: #8b90ad;
+  --code-bg: #f0f0fa;
+  --tone-2: #5450d6;
+  --tone-3: #188f84;
+}
 
 /* Styles de base dans la couche `base` : les utilitaires Tailwind restent prioritaires. */
 @layer base {

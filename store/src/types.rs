@@ -144,6 +144,19 @@ pub enum Language {
     En,
 }
 
+/// Palette personnalisée créée par l'utilisateur : 1 à 3 couleurs de base
+/// (la première sert de couleur primaire / teinte des fonds).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CustomPalette {
+    /// Identifiant `custom-<slug>`, référencé par `AppearanceSettings::palette`.
+    pub id: String,
+    pub name: String,
+    pub colors: Vec<String>,
+}
+
+pub const MAX_CUSTOM_PALETTES: usize = 24;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppearanceSettings {
@@ -153,8 +166,11 @@ pub struct AppearanceSettings {
     pub font_mono: String,
     pub font_size: u8,
     pub density: Density,
-    /// Palette de couleurs (2–3 tons) appliquée au thème, ex. `graphite`, `minuit`.
+    /// Palette de couleurs (2–3 tons) appliquée au thème, ex. `graphite`, `minuit`
+    /// ou `custom-<slug>` pour une palette personnalisée.
     pub palette: String,
+    /// Palettes créées par l'utilisateur (1 à 3 couleurs chacune).
+    pub custom_palettes: Vec<CustomPalette>,
     /// Animations de l'interface (désactivables).
     pub animations: bool,
 }
@@ -169,6 +185,7 @@ impl Default for AppearanceSettings {
             font_size: 14,
             density: Density::Compact,
             palette: "graphite".into(),
+            custom_palettes: Vec::new(),
             animations: true,
         }
     }
@@ -276,13 +293,48 @@ impl AppSettings {
             }
         }
         if a.palette.is_empty()
-            || a.palette.len() > 32
+            || a.palette.len() > 48
             || !a
                 .palette
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         {
             return Err(format!("palette invalide : {}", a.palette));
+        }
+        if a.custom_palettes.len() > MAX_CUSTOM_PALETTES {
+            return Err(format!(
+                "trop de palettes personnalisées ({} maximum)",
+                MAX_CUSTOM_PALETTES
+            ));
+        }
+        for p in &a.custom_palettes {
+            if !p.id.starts_with("custom-")
+                || p.id.len() > 48
+                || !p
+                    .id
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            {
+                return Err(format!("identifiant de palette invalide : {}", p.id));
+            }
+            let name = p.name.trim();
+            if name.is_empty()
+                || name.chars().count() > 48
+                || name
+                    .chars()
+                    .any(|c| c.is_control() || matches!(c, '<' | '>' | '&'))
+            {
+                return Err(format!("nom de palette invalide : {}", p.name));
+            }
+            if p.colors.is_empty() || p.colors.len() > 3 {
+                return Err(format!("la palette {} doit avoir 1 à 3 couleurs", p.id));
+            }
+            for c in &p.colors {
+                let h = c.strip_prefix('#').unwrap_or_default();
+                if h.len() != 6 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err(format!("couleur de palette invalide : {c}"));
+                }
+            }
         }
         if self.server.port < 1024 {
             return Err("le port du serveur doit être ≥ 1024".into());
@@ -348,5 +400,45 @@ mod tests {
         assert!(s.validate().is_err());
         s.appearance.palette = "minuit".into();
         assert!(s.validate().is_ok());
+    }
+
+    #[test]
+    fn custom_palettes_validation() {
+        let mut s = AppSettings::default();
+        let mut p = CustomPalette {
+            id: "custom-ocean-1".into(),
+            name: "Océan".into(),
+            colors: vec!["#0ea5e9".into(), "#22d3ee".into(), "#a78bfa".into()],
+        };
+        s.appearance.custom_palettes.push(p.clone());
+        s.appearance.palette = p.id.clone();
+        assert!(s.validate().is_ok());
+
+        // 4 couleurs refusées.
+        p.colors.push("#ffffff".into());
+        s.appearance.custom_palettes = vec![p.clone()];
+        assert!(s.validate().is_err());
+
+        // Couleur non hexadécimale.
+        p.colors = vec!["#fff".into()];
+        s.appearance.custom_palettes = vec![p.clone()];
+        assert!(s.validate().is_err());
+
+        // Identifiant sans préfixe.
+        p.colors = vec!["#0ea5e9".into()];
+        p.id = "ocean".into();
+        s.appearance.custom_palettes = vec![p.clone()];
+        assert!(s.validate().is_err());
+
+        // Nom vide.
+        p.id = "custom-ocean".into();
+        p.name = "   ".into();
+        s.appearance.custom_palettes = vec![p];
+        assert!(s.validate().is_err());
+
+        // Champ absent → liste vide (compatibilité ascendante).
+        let s: AppSettings =
+            serde_json::from_str(r##"{"appearance":{"palette":"custom-x"}}"##).expect("de");
+        assert!(s.appearance.custom_palettes.is_empty());
     }
 }

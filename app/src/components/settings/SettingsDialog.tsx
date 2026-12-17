@@ -11,6 +11,7 @@ import {
   MONO_FONTS,
   PALETTES,
   paletteId,
+  resolveCustomPalette,
   UI_FONTS,
 } from "@/lib/appearance";
 import type { Dict } from "@/i18n/fr";
@@ -21,6 +22,7 @@ import { cn, copyText } from "@/lib/utils";
 import { Button } from "../ui/button";
 import { Field, Input, Select } from "../ui/input";
 import { Dialog, DialogContent, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/overlay";
+import { CustomPalettes } from "./CustomPalettes";
 import { HfModels } from "./HfModels";
 import { LocalModels } from "./LocalModels";
 import { IntegrationsTab } from "./IntegrationsTab";
@@ -165,7 +167,7 @@ function AppearanceTab({ s, update }: { s: AppSettings; update: Update }) {
           {PALETTES.map((p) => {
             const light = typeof document !== "undefined" && document.documentElement.dataset.theme === "light";
             const [bg, surface, tone2, tone3] = light ? p.light : p.dark;
-            const selected = paletteId(a.palette) === p.id;
+            const selected = !resolveCustomPalette(a) && paletteId(a.palette) === p.id;
             return (
               <button
                 key={p.id}
@@ -189,6 +191,9 @@ function AppearanceTab({ s, update }: { s: AppSettings; update: Update }) {
             );
           })}
         </div>
+      </Field>
+      <Field label={t("appearance.customTitle")} hint={t("appearance.customHint")} stacked>
+        <CustomPalettes a={a} set={set} />
       </Field>
       <Field label={t("appearance.accent")} hint={t("appearance.accentHint")} stacked>
         <div className="flex flex-wrap items-center gap-2">
