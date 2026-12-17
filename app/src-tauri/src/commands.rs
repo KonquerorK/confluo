@@ -444,6 +444,8 @@ pub async fn code_send(
     text: String,
     model: String,
     workspace: String,
+    context_files: Option<Vec<String>>,
+    approval_level: Option<String>,
 ) -> CmdResult<CodeSendResult> {
     let text = text.trim();
     if text.is_empty() {
@@ -502,6 +504,14 @@ pub async fn code_send(
         }
     }
 
+    let context_files = context_files.unwrap_or_default();
+    let approval_level = crate::code::ApprovalLevel::parse(approval_level.as_deref());
+    let ws_ctx = ws.clone();
+    let block =
+        tokio::task::spawn_blocking(move || crate::context::prompt_block(&ws_ctx, &context_files))
+            .await
+            .unwrap_or_default();
+
     let cancel = state.code.register_run(&conversation_id);
     let turn = CodeTurn {
         store: state.store.clone(),
@@ -515,6 +525,8 @@ pub async fn code_send(
         model,
         parent_id: user.id.clone(),
         cancel,
+        context_block: block,
+        approval_level,
     };
     let st = Arc::clone(&state);
     let cid = conversation_id.clone();
@@ -544,6 +556,86 @@ pub async fn code_approve(
 pub async fn code_stop(state: S<'_>, conversation_id: String) -> CmdResult<()> {
     state.code.stop(&conversation_id);
     Ok(())
+}
+
+// ---------- Contexte du mode Code ----------
+
+/// Serveur MCP tel qu'affiché dans le panneau de contexte du mode Code.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpContextServer {
+    pub name: String,
+    pub connected: bool,
+    pub tools: Vec<String>,
+}
+
+/// Contexte du mode Code pour un dossier et une liste de fichiers inclus.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeContextInfo {
+    pub workspace: String,
+    pub exists: bool,
+    pub git_root: Option<String>,
+    pub branch: Option<String>,
+    pub instructions: Vec<crate::context::ContextFile>,
+    pub files: Vec<crate::context::ContextFile>,
+    pub mcp_servers: Vec<McpContextServer>,
+}
+
+/// Décrit le contexte du mode Code : dossier, branche Git, instructions
+/// projet, fichiers inclus (taille et jetons estimés) et outils MCP actifs.
+#[tauri::command]
+pub async fn code_context(
+    state: S<'_>,
+    workspace: String,
+    files: Vec<String>,
+) -> CmdResult<CodeContextInfo> {
+    let mcp_servers = state
+        .mcp
+        .list()
+        .await
+        .into_iter()
+        .filter(|s| s.config.enabled)
+        .map(|s| McpContextServer {
+            name: s.config.name,
+            connected: s.connected,
+            tools: s.tools.into_iter().map(|t| t.name).collect(),
+        })
+        .collect();
+    let ws_label = workspace.trim().to_string();
+    let info = tokio::task::spawn_blocking(move || {
+        let path = std::path::PathBuf::from(&ws_label);
+        let canon = std::fs::canonicalize(&path).ok();
+        let Some(canon) = canon.filter(|p| p.is_dir()) else {
+            return CodeContextInfo {
+                workspace: ws_label,
+                exists: false,
+                git_root: None,
+                branch: None,
+                instructions: Vec::new(),
+                files: Vec::new(),
+                mcp_servers: Vec::new(),
+            };
+        };
+        let git = crate::context::git_info(&canon);
+        let instructions = crate::context::instructions(&canon);
+        let file_infos = crate::context::included_files(&canon, &files);
+        CodeContextInfo {
+            workspace: canon.display().to_string(),
+            exists: true,
+            git_root: git.as_ref().map(|(r, _)| r.display().to_string()),
+            branch: git.and_then(|(_, b)| b),
+            instructions,
+            files: file_infos,
+            mcp_servers: Vec::new(),
+        }
+    })
+    .await
+    .map_err(|e| CmdError::new("internal", e.to_string()))?;
+    Ok(CodeContextInfo {
+        mcp_servers,
+        ..info
+    })
 }
 
 // ---------- Serveurs MCP ----------

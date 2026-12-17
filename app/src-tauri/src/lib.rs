@@ -5,6 +5,7 @@ pub mod catalogs;
 pub mod chat;
 pub mod code;
 pub mod commands;
+pub mod context;
 pub mod downloads;
 pub mod error;
 pub mod hub;
@@ -168,6 +169,7 @@ pub fn run() {
             commands::tts_list_voices,
             commands::tts_speak,
             commands::tts_stop,
+            commands::code_context,
             commands::test_integration,
             commands::test_openai_endpoint,
             commands::hub_search,

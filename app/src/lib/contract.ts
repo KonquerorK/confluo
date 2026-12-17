@@ -269,6 +269,34 @@ export interface McpServerView extends McpServerConfig {
 
 export type CodeApprovalDecision = "allow" | "always" | "deny";
 
+/** Niveau d'autorisation des outils du mode Code. */
+export type ApprovalLevel = "strict" | "standard" | "trusted";
+
+/** Fichier du contexte du mode Code (instruction projet ou fichier inclus). */
+export interface ContextFile {
+  path: string;
+  sizeBytes: number;
+  tokens: number;
+  exists: boolean;
+}
+
+export interface McpContextServer {
+  name: string;
+  connected: boolean;
+  tools: string[];
+}
+
+/** Contexte du mode Code : dossier, Git, instructions, fichiers, MCP. */
+export interface CodeContextInfo {
+  workspace: string;
+  exists: boolean;
+  gitRoot: string | null;
+  branch: string | null;
+  instructions: ContextFile[];
+  files: ContextFile[];
+  mcpServers: McpContextServer[];
+}
+
 export interface CodeApprovalRequest {
   requestId: string;
   conversationId: string;
@@ -489,12 +517,17 @@ export interface Commands {
       text: string;
       model: string;
       workspace: string;
+      /** Fichiers relatifs au dossier inclus dans le prompt système. */
+      contextFiles?: string[];
+      approvalLevel?: ApprovalLevel;
     },
     { userMessage: MessageNode },
   ];
   /** Répond à une demande d'approbation d'outil (`code:approval`). */
   code_approve: [{ requestId: string; decision: CodeApprovalDecision }, null];
   code_stop: [{ conversationId: string }, null];
+  /** Contexte du mode Code : dossier, Git, instructions, fichiers, MCP. */
+  code_context: [{ workspace: string; files: string[] }, CodeContextInfo];
   /** Serveurs MCP configurés (état de connexion et outils). */
   mcp_list_servers: [Record<string, never>, McpServerView[]];
   mcp_save_server: [{ config: McpServerConfig }, McpServerView[]];

@@ -12,18 +12,20 @@ import {
   FolderOpen,
   ListChecks,
   PanelLeft,
+  PanelRight,
   ShieldCheck,
   Terminal,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, on, toAppError } from "@/lib/api";
-import { estimateTokens } from "@/lib/context";
-import type { CodeApprovalRequest, ConversationDetail, MessageNode } from "@/lib/contract";
+import { contextUsage, estimateTokens } from "@/lib/context";
+import type { ApprovalLevel, CodeApprovalRequest, ConversationDetail, MessageNode } from "@/lib/contract";
 import { keys, useConversation, useModels, useSettings } from "@/lib/queries";
 import { useUi, type StreamState } from "@/lib/store";
 import { activePath } from "@/lib/tree";
 import { cn } from "@/lib/utils";
+import { CodeContextPanel } from "./CodeContextPanel";
 import { CodeTranscript } from "./CodeTranscript";
 import { Composer } from "./Composer";
 import { isLocal, ModelPicker } from "./ModelPicker";
@@ -32,6 +34,34 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
 const WORKSPACE_KEY = "confluo.code.workspace";
+const PANEL_KEY = "confluo.code.contextPanel";
+const APPROVAL_KEY = "confluo.code.approvalLevel";
+const FILES_KEY = "confluo.code.contextFiles";
+
+function loadFilesByWorkspace(): Record<string, string[]> {
+  try {
+    const raw = localStorage.getItem(FILES_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(v)) out[k] = v.filter((x): x is string => typeof x === "string");
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function loadApprovalLevel(): ApprovalLevel {
+  try {
+    const raw = localStorage.getItem(APPROVAL_KEY);
+    return raw === "strict" || raw === "trusted" ? raw : "standard";
+  } catch {
+    return "standard";
+  }
+}
 
 function merge(node: MessageNode, s: StreamState | undefined): MessageNode {
   if (!s) return node;
@@ -78,6 +108,15 @@ export function CodeView() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [approvals, setApprovals] = useState<CodeApprovalRequest[]>([]);
+  const [panelOpen, setPanelOpen] = useState(() => {
+    try {
+      return localStorage.getItem(PANEL_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const [approvalLevel, setApprovalLevel] = useState<ApprovalLevel>(loadApprovalLevel);
+  const [filesByWorkspace, setFilesByWorkspace] = useState<Record<string, string[]>>(loadFilesByWorkspace);
   const [atBottom, setAtBottom] = useState(true);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -89,6 +128,51 @@ export function CodeView() {
       /* stockage indisponible */
     }
   }, [workspace]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PANEL_KEY, panelOpen ? "1" : "0");
+    } catch {
+      /* stockage indisponible */
+    }
+  }, [panelOpen]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(APPROVAL_KEY, approvalLevel);
+    } catch {
+      /* stockage indisponible */
+    }
+  }, [approvalLevel]);
+
+  const wsKey = workspace.trim();
+  const contextFiles = useMemo(() => filesByWorkspace[wsKey] ?? [], [filesByWorkspace, wsKey]);
+  const setContextFiles = useCallback(
+    (next: string[]) => {
+      setFilesByWorkspace((m) => {
+        const copy = { ...m, [wsKey]: next };
+        try {
+          localStorage.setItem(FILES_KEY, JSON.stringify(copy));
+        } catch {
+          /* stockage indisponible */
+        }
+        return copy;
+      });
+    },
+    [wsKey],
+  );
+  const addContextFile = useCallback(
+    (p: string) => {
+      const clean = p.trim();
+      if (!clean || contextFiles.includes(clean)) return;
+      setContextFiles([...contextFiles, clean]);
+    },
+    [contextFiles, setContextFiles],
+  );
+  const removeContextFile = useCallback(
+    (p: string) => setContextFiles(contextFiles.filter((f) => f !== p)),
+    [contextFiles, setContextFiles],
+  );
 
   // Dossier de travail mémorisé dans la conversation (tag `ws:`).
   const convId = conv.data?.conversation.id;
@@ -230,6 +314,8 @@ export function CodeView() {
         text,
         model,
         workspace: workspace.trim(),
+        contextFiles,
+        approvalLevel,
       });
       qc.setQueryData<ConversationDetail>(keys.conversation(id), (d) =>
         d
@@ -252,6 +338,7 @@ export function CodeView() {
 
   const project = projectName(workspace);
   const taskTitle = conv.data?.conversation.title?.trim() || (activeId ? t("code.untitled") : t("code.newSession"));
+  const usage = useMemo(() => contextUsage(path, null), [path]);
 
   const cards = [
     { icon: <FolderOpen />, text: t("code.tool1") },
@@ -288,6 +375,16 @@ export function CodeView() {
           <span className="hidden shrink-0 rounded-full border border-border px-1.5 py-0.5 text-[0.66rem] font-medium tracking-wider text-muted uppercase sm:inline">
             {t("mode.code")}
           </span>
+          <Button
+            size="icon"
+            variant="ghost"
+            onClick={() => setPanelOpen((v) => !v)}
+            aria-label={t("code.context.toggle")}
+            title={t("code.context.toggle")}
+            aria-pressed={panelOpen}
+          >
+            <PanelRight />
+          </Button>
           {privacy && !(modelEntry && isLocal(modelEntry)) ? (
             <span className="flex shrink-0 items-center gap-1 rounded-full bg-ok/15 px-2 py-0.5 text-[0.72rem] text-ok">
               <ShieldCheck className="size-3" /> {t("privacy.badge")}
@@ -296,7 +393,8 @@ export function CodeView() {
         </div>
       </header>
 
-      <div className="relative min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
+        <div className="relative min-w-0 flex-1">
         <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto" data-code-scroller>
           {nodes.length === 0 ? (
             <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-4 px-6 text-center">
@@ -338,6 +436,21 @@ export function CodeView() {
             <ArrowDown className="size-3.5" />
             {t("code.toBottom")}
           </button>
+        ) : null}
+        </div>
+        {panelOpen ? (
+          <CodeContextPanel
+            workspace={workspace}
+            files={contextFiles}
+            onAddFile={addContextFile}
+            onRemoveFile={removeContextFile}
+            modelLabel={modelEntry?.displayName ?? model ?? ""}
+            conversationTokens={usage.used}
+            maxTokens={usage.max}
+            approvalLevel={approvalLevel}
+            onApprovalLevel={setApprovalLevel}
+            onClose={() => setPanelOpen(false)}
+          />
         ) : null}
       </div>
 

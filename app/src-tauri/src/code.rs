@@ -314,14 +314,36 @@ pub fn agent_tools(mcp: &[McpAgentTool]) -> Vec<ToolDef> {
     defs
 }
 
-fn system_prompt(workspace: &Path) -> String {
+/// Niveau d'autorisation des outils du mode Code.
+/// - `Strict` : chaque outil demande un accord (y compris lecture et listing) ;
+/// - `Standard` : lecture et listing libres, écriture / commandes / MCP soumis à accord ;
+/// - `Trusted` : lecture, listing et écriture libres dans le dossier ; commandes et MCP toujours soumis à accord.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ApprovalLevel {
+    Strict,
+    #[default]
+    Standard,
+    Trusted,
+}
+
+impl ApprovalLevel {
+    pub fn parse(raw: Option<&str>) -> Self {
+        match raw.map(str::trim).unwrap_or_default() {
+            "strict" => Self::Strict,
+            "trusted" => Self::Trusted,
+            _ => Self::Standard,
+        }
+    }
+}
+
+fn system_prompt(workspace: &Path, context_block: &str) -> String {
     format!(
         "You are Confluo Code, a coding agent working inside the folder `{}`.\n\
          Use the provided tools to inspect and modify files: list_dir, read_file, write_file, run_command.\n\
          Tools named `mcp__<server>__<tool>` come from connected MCP servers (for example reverse-engineering tools); use them when the task needs them.\n\
          All paths are relative to the workspace; never use absolute paths or `..`.\n\
          Read before you edit, make focused changes, and keep answers concise. Report what you changed and what you verified.\n\
-         If a tool is denied or fails, adapt instead of repeating it blindly.",
+         If a tool is denied or fails, adapt instead of repeating it blindly.{context_block}",
         workspace.display()
     )
 }
@@ -505,6 +527,9 @@ pub struct CodeTurn {
     pub model: String,
     pub parent_id: String,
     pub cancel: CancellationToken,
+    /// Bloc « Project context » (instructions + fichiers inclus).
+    pub context_block: String,
+    pub approval_level: ApprovalLevel,
 }
 
 enum StreamOutcome {
@@ -604,9 +629,10 @@ impl CodeTurn {
             }
         };
         let (system_nodes, messages) = history(&path);
+        let base = system_prompt(&self.workspace, &self.context_block);
         let system = match system_nodes {
-            Some(s) => format!("{}\n\n{}", system_prompt(&self.workspace), s),
-            None => system_prompt(&self.workspace),
+            Some(s) => format!("{base}\n\n{s}"),
+            None => base,
         };
         let req = ChatRequest {
             model: self.model.clone(),
@@ -772,6 +798,15 @@ impl CodeTurn {
         }
         let ws = self.workspace.clone();
         let inp = input.clone();
+        // Niveau strict : même la lecture et le listing demandent un accord.
+        if self.approval_level == ApprovalLevel::Strict && matches!(name, "list_dir" | "read_file")
+        {
+            let rel = arg_str(input, "path").unwrap_or(".");
+            let verb = if name == "list_dir" { "Lister" } else { "Lire" };
+            if !self.approve(name, format!("{verb} {rel}")).await {
+                return ("Action refusée par l'utilisateur.".into(), true);
+            }
+        }
         match name {
             "list_dir" => match tokio::task::spawn_blocking(move || list_dir(&ws, &inp)).await {
                 Ok(Ok(out)) => (out, false),
@@ -787,7 +822,10 @@ impl CodeTurn {
                 let rel = arg_str(input, "path").unwrap_or("?").to_string();
                 let size = arg_str(input, "content").map(|c| c.len()).unwrap_or(0);
                 let summary = format!("Écrire {rel} ({size} octets)");
-                if !self.approve("write_file", summary).await {
+                // Confiance : l'écriture dans le dossier est libre ; sinon accord requis.
+                if self.approval_level != ApprovalLevel::Trusted
+                    && !self.approve("write_file", summary).await
+                {
                     return ("Action refusée par l'utilisateur.".into(), true);
                 }
                 match tokio::task::spawn_blocking(move || write_file(&ws, &inp)).await {

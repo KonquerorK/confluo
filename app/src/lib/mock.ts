@@ -842,6 +842,31 @@ const impl: Impl = {
       messageCount: 2,
     },
   ],
+  code_context: ({ workspace, files }) => {
+    const ws = workspace.trim();
+    const exists = ws.length > 0;
+    const list = (files ?? []).slice(0, 64);
+    return {
+      workspace: ws,
+      exists,
+      gitRoot: exists ? ws : null,
+      branch: exists ? "feat/v2-lots" : null,
+      instructions: exists
+        ? [{ path: "AGENTS.md", sizeBytes: 4096, tokens: 1024, exists: true }]
+        : [],
+      files: list.map((p) => ({
+        path: p,
+        sizeBytes: p.includes("absent") ? 0 : 2048,
+        tokens: p.includes("absent") ? 0 : 512,
+        exists: !p.includes("absent"),
+      })),
+      mcpServers: [...state.mcp.values()].map((s) => ({
+        name: s.name,
+        connected: s.connected,
+        tools: s.tools.map((t) => t.name),
+      })),
+    };
+  },
   code_send: ({ conversationId, parentId, text, model, workspace }) => {
     const c = conv(conversationId);
     assertModel(model);

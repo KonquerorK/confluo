@@ -113,6 +113,8 @@ export const api = {
   codeApprove: (requestId: string, decision: Args<"code_approve">["decision"]) =>
     call("code_approve", { requestId, decision }),
   codeStop: (conversationId: string) => call("code_stop", { conversationId }),
+  codeContext: (workspace: string, files: string[]) =>
+    call("code_context", { workspace, files }),
   mcpListServers: () => call("mcp_list_servers", none),
   mcpSaveServer: (config: Args<"mcp_save_server">["config"]) => call("mcp_save_server", { config }),
   mcpDeleteServer: (name: string) => call("mcp_delete_server", { name }),
