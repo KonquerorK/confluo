@@ -6,6 +6,7 @@
 //! de la source Ollama en relayant la progression (NDJSON) au frontend.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use confluo_providers::http;
 use futures::StreamExt;
@@ -37,6 +38,9 @@ pub struct GgufFile {
     pub quant: Option<String>,
     /// Nom à tirer avec Ollama (`hf.co/<repo>:<quant>`).
     pub ollama_name: String,
+    /// Toutes les parties du GGUF découpé, la principale d'abord.
+    #[serde(default)]
+    pub parts: Vec<String>,
 }
 
 /// Ligne de progression d'un pull Ollama.
@@ -123,7 +127,11 @@ fn is_extra_part(path: &str) -> bool {
 
 /// Analyse la réponse `GET /api/models/<repo>/tree/main?recursive=true`.
 pub fn gguf_files(repo: &str, tree: &Value) -> Vec<GgufFile> {
-    let mut by_quant: BTreeMap<String, GgufFile> = BTreeMap::new();
+    struct Group {
+        file: GgufFile,
+        parts: Vec<String>,
+    }
+    let mut by_quant: BTreeMap<String, Group> = BTreeMap::new();
     for entry in tree.as_array().into_iter().flatten() {
         if entry["type"] != "file" {
             continue;
@@ -132,7 +140,7 @@ pub fn gguf_files(repo: &str, tree: &Value) -> Vec<GgufFile> {
             continue;
         };
         let lower = path.to_ascii_lowercase();
-        // Projecteurs multimodaux : tirés automatiquement par Ollama, pas sélectionnables.
+        // Projecteurs multimodaux : pas sélectionnables comme modèle de chat.
         if !lower.ends_with(".gguf") || lower.contains("mmproj") {
             continue;
         }
@@ -142,21 +150,42 @@ pub fn gguf_files(repo: &str, tree: &Value) -> Vec<GgufFile> {
             .unwrap_or(0);
         let quant = quant_of(path);
         let key = quant.clone().unwrap_or_else(|| path.to_string());
-        let item = by_quant.entry(key).or_insert_with(|| GgufFile {
-            path: path.to_string(),
-            size: 0,
-            ollama_name: match &quant {
-                Some(q) => format!("hf.co/{repo}:{q}"),
-                None => format!("hf.co/{repo}"),
+        let group = by_quant.entry(key).or_insert_with(|| Group {
+            file: GgufFile {
+                path: path.to_string(),
+                size: 0,
+                ollama_name: match &quant {
+                    Some(q) => format!("hf.co/{repo}:{q}"),
+                    None => format!("hf.co/{repo}"),
+                },
+                quant,
+                parts: Vec::new(),
             },
-            quant,
+            parts: Vec::new(),
         });
-        item.size += size;
-        if !is_extra_part(path) && is_extra_part(&item.path) {
-            item.path = path.to_string();
+        group.file.size += size;
+        group.parts.push(path.to_string());
+        if !is_extra_part(path) && is_extra_part(&group.file.path) {
+            group.file.path = path.to_string();
         }
     }
-    let mut out: Vec<GgufFile> = by_quant.into_values().collect();
+    let mut out: Vec<GgufFile> = by_quant
+        .into_values()
+        .map(|g| {
+            let mut parts = g.parts;
+            parts.sort();
+            if let Some(pos) = parts.iter().position(|p| p == &g.file.path) {
+                let main = parts.remove(pos);
+                parts.insert(0, main);
+            }
+            let mut file = g.file;
+            if parts.is_empty() {
+                parts.push(file.path.clone());
+            }
+            file.parts = parts;
+            file
+        })
+        .collect();
     out.sort_by_key(|f| f.size);
     out
 }
@@ -302,6 +331,236 @@ pub async fn pull(
     }
 }
 
+// ---------- ModelScope ----------
+
+const MODELSCOPE: &str = "https://www.modelscope.cn";
+
+fn json_str<'a>(v: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter()
+        .find_map(|k| v.get(*k).and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn json_u64(v: &Value, keys: &[&str]) -> u64 {
+    keys.iter()
+        .find_map(|k| v.get(*k).and_then(Value::as_u64))
+        .unwrap_or(0)
+}
+
+/// Normalise un identifiant de dépôt ModelScope (`owner/name`).
+pub fn parse_modelscope_repo(input: &str) -> Option<String> {
+    let s = input.trim();
+    let s = s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"))
+        .unwrap_or(s);
+    let s = s
+        .strip_prefix("www.modelscope.cn/")
+        .or_else(|| s.strip_prefix("modelscope.cn/"))
+        .unwrap_or(s);
+    let s = s
+        .strip_prefix("models/")
+        .or_else(|| s.strip_prefix("model/"))
+        .unwrap_or(s);
+    let mut parts = s.split('/');
+    let owner = parts.next()?;
+    let name = parts.next()?;
+    (valid_part(owner) && valid_part(name)).then(|| format!("{owner}/{name}"))
+}
+
+/// Analyse la réponse de recherche ModelScope (`Data.Models`).
+pub fn parse_modelscope_search(v: &Value) -> Vec<HfRepo> {
+    let arr = v
+        .pointer("/Data/Models")
+        .or_else(|| v.pointer("/data/models"))
+        .or_else(|| v.pointer("/Data/models"))
+        .and_then(Value::as_array);
+    arr.into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let raw = json_str(m, &["Path", "path", "ModelId", "model_id", "Id"])?;
+            let id = parse_modelscope_repo(raw)?;
+            Some(HfRepo {
+                id,
+                downloads: json_u64(m, &["Downloads", "downloads"]),
+                likes: json_u64(m, &["Likes", "likes", "Stars", "stars"]),
+                updated: json_str(m, &["LastUpdatedTime", "last_updated_time", "GmtModified"])
+                    .map(str::to_string),
+            })
+        })
+        .collect()
+}
+
+/// Convertit la liste de fichiers ModelScope (`Data.Files`) au format arbre HF.
+pub fn modelscope_tree(v: &Value) -> Value {
+    let arr = v
+        .pointer("/Data/Files")
+        .or_else(|| v.pointer("/data/files"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let entries: Vec<Value> = arr
+        .iter()
+        .filter_map(|f| {
+            let path = json_str(f, &["Path", "path"])?;
+            let kind = json_str(f, &["Type", "type"]).unwrap_or("blob");
+            if kind == "tree" || kind == "dir" {
+                return None;
+            }
+            let size = json_u64(f, &["Size", "size"]);
+            Some(json!({"type": "file", "path": path, "size": size}))
+        })
+        .collect();
+    Value::Array(entries)
+}
+
+pub async fn modelscope_search(query: &str) -> CmdResult<Vec<HfRepo>> {
+    let q = query.trim();
+    if q.is_empty() {
+        return Ok(Vec::new());
+    }
+    if let Some(repo) = parse_modelscope_repo(q).filter(|_| q.contains('/')) {
+        return Ok(vec![HfRepo {
+            id: repo,
+            downloads: 0,
+            likes: 0,
+            updated: None,
+        }]);
+    }
+    let resp = client()?
+        .post(format!("{MODELSCOPE}/api/v1/dolphin/models"))
+        .json(&json!({
+            "PageSize": 20,
+            "PageNumber": 1,
+            "SortBy": "Default",
+            "Target": "",
+            "SingleCriterion": [],
+            "Name": q
+        }))
+        .send()
+        .await
+        .map_err(http::map_reqwest)?;
+    let resp = http::check(resp).await?;
+    let v: Value = resp
+        .json()
+        .await
+        .map_err(|e| CmdError::new("upstream", format!("réponse ModelScope illisible : {e}")))?;
+    Ok(parse_modelscope_search(&v))
+}
+
+pub async fn modelscope_files(repo: &str) -> CmdResult<Vec<GgufFile>> {
+    let repo = parse_modelscope_repo(repo).ok_or_else(|| {
+        CmdError::invalid("dépôt ModelScope invalide (attendu : propriétaire/nom)")
+    })?;
+    let url =
+        format!("{MODELSCOPE}/api/v1/models/{repo}/repo/files?Revision=master&Recursive=true");
+    let v = get_json(&url).await?;
+    Ok(gguf_files(&repo, &modelscope_tree(&v)))
+}
+
+/// Recherche unifiée : `source` = `huggingface` (défaut) ou `modelscope`.
+pub async fn search_source(source: &str, query: &str) -> CmdResult<Vec<HfRepo>> {
+    match source {
+        "modelscope" => modelscope_search(query).await,
+        "huggingface" | "hf" | "" => search(query).await,
+        other => Err(CmdError::invalid(format!("source inconnue : {other}"))),
+    }
+}
+
+/// Liste des fichiers GGUF d'un dépôt selon la source.
+pub async fn files_source(source: &str, repo: &str) -> CmdResult<Vec<GgufFile>> {
+    match source {
+        "modelscope" => modelscope_files(repo).await,
+        "huggingface" | "hf" | "" => files(repo).await,
+        other => Err(CmdError::invalid(format!("source inconnue : {other}"))),
+    }
+}
+
+// ---------- Ollama (modèles installés) ----------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OllamaModel {
+    pub name: String,
+    pub size: u64,
+    pub modified_at: Option<String>,
+    pub family: Option<String>,
+    pub parameter_size: Option<String>,
+    pub quantization: Option<String>,
+}
+
+pub fn parse_ollama_tags(v: &Value) -> Vec<OllamaModel> {
+    v["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let name = m["name"].as_str().or_else(|| m["model"].as_str())?.trim();
+            if name.is_empty() {
+                return None;
+            }
+            Some(OllamaModel {
+                name: name.to_string(),
+                size: m["size"].as_u64().unwrap_or(0),
+                modified_at: m["modified_at"].as_str().map(str::to_string),
+                family: m["details"]["family"].as_str().map(str::to_string),
+                parameter_size: m["details"]["parameter_size"].as_str().map(str::to_string),
+                quantization: m["details"]["quantization_level"]
+                    .as_str()
+                    .map(str::to_string),
+            })
+        })
+        .collect()
+}
+
+/// Modèles déjà installés dans Ollama (`GET /api/tags`).
+pub async fn ollama_tags(base_url: &str) -> CmdResult<Vec<OllamaModel>> {
+    let url = http::join(base_url, "/api/tags");
+    Ok(parse_ollama_tags(&get_json(&url).await?))
+}
+
+// ---------- LM Studio (modèles déjà installés) ----------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalGguf {
+    pub path: String,
+    pub name: String,
+    pub size: u64,
+}
+
+/// Dossiers où LM Studio range ses modèles GGUF.
+pub fn lmstudio_dirs(home: &Path) -> Vec<PathBuf> {
+    let candidates = [
+        home.join(".lmstudio").join("models"),
+        home.join(".cache").join("lm-studio").join("models"),
+        home.join(".cache").join("lmstudio").join("models"),
+    ];
+    candidates.into_iter().filter(|p| p.is_dir()).collect()
+}
+
+/// Fichiers GGUF présents dans les dossiers LM Studio.
+pub fn scan_lmstudio(dirs: &[PathBuf]) -> Vec<LocalGguf> {
+    let files = crate::local::collect_gguf(dirs);
+    files
+        .into_iter()
+        .map(|p| {
+            let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+            let name = p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("modèle")
+                .to_string();
+            LocalGguf {
+                path: p.display().to_string(),
+                name,
+                size,
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -352,8 +611,74 @@ mod tests {
         assert_eq!(files.len(), 2);
         assert_eq!(files[0].quant.as_deref(), Some("Q4_K_M"));
         assert_eq!(files[0].ollama_name, "hf.co/u/m:Q4_K_M");
+        assert_eq!(files[0].parts, vec!["m-Q4_K_M.gguf"]);
         assert_eq!(files[1].size, 1200);
         assert_eq!(files[1].path, "m-Q8_0-00001-of-00002.gguf");
+        assert_eq!(
+            files[1].parts,
+            vec!["m-Q8_0-00001-of-00002.gguf", "m-Q8_0-00002-of-00002.gguf"]
+        );
+    }
+
+    #[test]
+    fn modelscope_parsing() {
+        assert_eq!(
+            parse_modelscope_repo("https://www.modelscope.cn/models/Qwen/Qwen2.5-7B-Instruct-GGUF")
+                .as_deref(),
+            Some("Qwen/Qwen2.5-7B-Instruct-GGUF")
+        );
+        assert_eq!(parse_modelscope_repo("a/b/c").as_deref(), Some("a/b"));
+        assert_eq!(parse_modelscope_repo("seul"), None);
+        let search = json!({"Data": {"Models": [
+            {"Path": "unsloth/Qwen3-8B-GGUF", "Downloads": 1200, "Likes": 42},
+            {"Path": "mauvais"},
+            {"ModelId": "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF"}
+        ]}});
+        let repos = parse_modelscope_search(&search);
+        assert_eq!(repos.len(), 2);
+        assert_eq!(repos[0].id, "unsloth/Qwen3-8B-GGUF");
+        assert_eq!(repos[0].downloads, 1200);
+        assert_eq!(repos[1].id, "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF");
+
+        let files = json!({"Data": {"Files": [
+            {"Path": "model-Q4_K_M.gguf", "Size": 4096, "Type": "blob"},
+            {"Path": "README.md", "Size": 10, "Type": "blob"},
+            {"Path": "sub", "Type": "tree"}
+        ]}});
+        let tree = modelscope_tree(&files);
+        let ggufs = gguf_files("u/m", &tree);
+        assert_eq!(ggufs.len(), 1);
+        assert_eq!(ggufs[0].quant.as_deref(), Some("Q4_K_M"));
+        assert_eq!(ggufs[0].size, 4096);
+        assert_eq!(ggufs[0].parts, vec!["model-Q4_K_M.gguf"]);
+    }
+
+    #[test]
+    fn ollama_tags_and_lmstudio_scan() {
+        let v = json!({"models": [
+            {"name": "llama3.2:3b", "size": 2019393189u64, "modified_at": "2026-01-01T00:00:00Z",
+             "details": {"family": "llama", "parameter_size": "3.2B", "quantization_level": "Q4_K_M"}},
+            {"model": "qwen3:8b", "size": 10},
+            {"name": "  "}
+        ]});
+        let models = parse_ollama_tags(&v);
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0].name, "llama3.2:3b");
+        assert_eq!(models[0].size, 2019393189);
+        assert_eq!(models[0].family.as_deref(), Some("llama"));
+        assert_eq!(models[0].quantization.as_deref(), Some("Q4_K_M"));
+        assert_eq!(models[1].name, "qwen3:8b");
+        assert!(parse_ollama_tags(&json!({})).is_empty());
+
+        let dir = std::env::temp_dir().join(format!("confluo-lms-{}", uuid::Uuid::new_v4()));
+        let sub = dir.join("publisher").join("model");
+        std::fs::create_dir_all(&sub).expect("mkdir");
+        std::fs::write(sub.join("modele-Q4_K_M.gguf"), vec![0u8; 2048]).expect("write");
+        let found = scan_lmstudio(std::slice::from_ref(&dir));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "modele-Q4_K_M");
+        assert_eq!(found[0].size, 2048);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

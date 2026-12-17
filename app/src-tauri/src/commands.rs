@@ -636,3 +636,290 @@ pub async fn tts_speak(text: String, voice: Option<String>, rate: f32) -> CmdRes
 pub async fn tts_stop() -> CmdResult<()> {
     crate::voice::tts_stop()
 }
+
+// ---------- Hubs de modèles : HF / ModelScope, Ollama, LM Studio ----------
+
+#[tauri::command]
+pub async fn hub_search(source: String, query: String) -> CmdResult<Vec<HfRepo>> {
+    hub::search_source(&source, &query).await
+}
+
+#[tauri::command]
+pub async fn hub_files(source: String, repo: String) -> CmdResult<Vec<GgufFile>> {
+    hub::files_source(&source, &repo).await
+}
+
+/// Modèles déjà installés dans Ollama (`/api/tags`).
+#[tauri::command]
+pub async fn ollama_installed(
+    state: S<'_>,
+    provider_id: Option<String>,
+) -> CmdResult<Vec<hub::OllamaModel>> {
+    let base = state.ollama_base_url(provider_id.as_deref()).await?;
+    hub::ollama_tags(&base).await
+}
+
+/// Fichiers GGUF présents dans les dossiers de modèles LM Studio.
+#[tauri::command]
+pub async fn lmstudio_scan() -> CmdResult<Vec<hub::LocalGguf>> {
+    let home = home()?;
+    tokio::task::spawn_blocking(move || {
+        let dirs = hub::lmstudio_dirs(&home);
+        hub::scan_lmstudio(&dirs)
+    })
+    .await
+    .map_err(|e| CmdError::new("internal", format!("scan LM Studio : {e}")))
+}
+
+/// Téléchargements de hubs en cours ou terminés.
+#[tauri::command]
+pub async fn hub_downloads(state: S<'_>) -> CmdResult<Vec<crate::downloads::HubDownloadView>> {
+    Ok(state.downloads.list())
+}
+
+fn valid_hub_repo(repo: &str) -> bool {
+    let mut parts = repo.split('/');
+    let (Some(owner), Some(name), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    let ok = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 96
+            && !s.starts_with('.')
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    ok(owner) && ok(name)
+}
+
+fn valid_hub_file(file: &str) -> bool {
+    !file.is_empty()
+        && file.len() <= 512
+        && !file.starts_with('/')
+        && !file.contains('\\')
+        && !file
+            .split('/')
+            .any(|seg| seg.is_empty() || seg == "." || seg == "..")
+        && file.to_ascii_lowercase().ends_with(".gguf")
+}
+
+fn spawn_hub_worker(
+    app: AppHandle,
+    state: std::sync::Arc<AppState>,
+    id: String,
+    token: tokio_util::sync::CancellationToken,
+) {
+    tauri::async_runtime::spawn(async move {
+        let emit = |state: &AppState| {
+            if let Some(view) = state.downloads.view(&id) {
+                let _ = app.emit("hub:progress", view);
+            }
+        };
+        let Some((spec, dests)) = state.downloads.spec_and_dests(&id) else {
+            return;
+        };
+        emit(&state);
+        let client = match reqwest::Client::builder()
+            .connect_timeout(confluo_providers::http::CONNECT_TIMEOUT)
+            .user_agent(confluo_providers::http::user_agent())
+            .build()
+        {
+            Ok(c) => c,
+            Err(e) => {
+                state
+                    .downloads
+                    .finish(&id, "error", Some(format!("client HTTP : {e}")));
+                emit(&state);
+                return;
+            }
+        };
+        for (i, file) in spec.files.iter().enumerate() {
+            if token.is_cancelled() {
+                break;
+            }
+            let dest = &dests[i];
+            let part = crate::downloads::part_path(dest);
+            // Octets déjà sur disque pour les parties précédentes.
+            let prev_done: u64 = dests[..i]
+                .iter()
+                .map(|d| {
+                    let p = if d.exists() {
+                        d.clone()
+                    } else {
+                        crate::downloads::part_path(d)
+                    };
+                    std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0)
+                })
+                .sum();
+            let url = crate::downloads::file_url(&spec.source, &spec.repo, file);
+            let st = state.clone();
+            let idc = id.clone();
+            let appc = app.clone();
+            let res = crate::downloads::fetch_to_part(&client, &url, &part, &token, move |bytes| {
+                st.downloads.set_received(&idc, prev_done + bytes);
+                if let Some(view) = st.downloads.view(&idc) {
+                    let _ = appc.emit("hub:progress", view);
+                }
+            })
+            .await;
+            match res {
+                Ok(crate::downloads::TransferOutcome::Completed) => continue,
+                Ok(crate::downloads::TransferOutcome::Interrupted) => break,
+                Err(e) => {
+                    state.downloads.finish(&id, "error", Some(e));
+                    emit(&state);
+                    return;
+                }
+            }
+        }
+        if state.downloads.was_cancelled(&id) {
+            crate::downloads::cleanup_parts(&dests);
+            state.downloads.finish(&id, "cancelled", None);
+            emit(&state);
+            return;
+        }
+        if token.is_cancelled() {
+            state.downloads.finish(&id, "paused", None);
+            emit(&state);
+            return;
+        }
+        if let Err(e) = crate::downloads::finalize_parts(&dests) {
+            state.downloads.finish(&id, "error", Some(e));
+            emit(&state);
+            return;
+        }
+        let first = dests.first().cloned();
+        let Some(first) = first else {
+            state
+                .downloads
+                .finish(&id, "error", Some("aucun fichier téléchargé".into()));
+            emit(&state);
+            return;
+        };
+        let engine = state.local.clone();
+        let imported = tokio::task::spawn_blocking(move || engine.import_path(&first)).await;
+        match imported {
+            Ok(Ok(models)) => {
+                if let Some(m) = models.first() {
+                    state.downloads.set_local_id(&id, &m.id);
+                }
+                if let Err(e) = state.sync_local_provider().await {
+                    tracing::warn!(error = %e, "synchronisation du provider local impossible");
+                }
+                state.downloads.finish(&id, "done", None);
+            }
+            Ok(Err(e)) => {
+                state
+                    .downloads
+                    .finish(&id, "error", Some(format!("import du modèle : {e}")));
+            }
+            Err(e) => {
+                state
+                    .downloads
+                    .finish(&id, "error", Some(format!("import du modèle : {e}")));
+            }
+        }
+        emit(&state);
+    });
+}
+
+/// Démarre un téléchargement direct (avec reprise) et renvoie son identifiant.
+#[tauri::command]
+pub async fn hub_download(
+    app: AppHandle,
+    state: S<'_>,
+    source: String,
+    repo: String,
+    files: Vec<String>,
+    name: String,
+    total: Option<u64>,
+) -> CmdResult<String> {
+    if !matches!(source.as_str(), "huggingface" | "modelscope") {
+        return Err(CmdError::invalid(format!("source inconnue : {source}")));
+    }
+    if !valid_hub_repo(&repo) {
+        return Err(CmdError::invalid(
+            "dépôt invalide (attendu : propriétaire/nom)",
+        ));
+    }
+    if files.is_empty() || !files.iter().all(|f| valid_hub_file(f)) {
+        return Err(CmdError::invalid("fichier .gguf invalide"));
+    }
+    let dir = crate::downloads::hub_dir(&state.data_dir);
+    let dests: Vec<std::path::PathBuf> = files
+        .iter()
+        .map(|f| dir.join(crate::downloads::local_file_name(&repo, f)))
+        .collect();
+    let display = {
+        let n = name.trim();
+        if n.is_empty() {
+            dests
+                .first()
+                .and_then(|d| d.file_stem())
+                .and_then(|s| s.to_str())
+                .unwrap_or("modèle")
+                .to_string()
+        } else {
+            n.chars().take(120).collect()
+        }
+    };
+    let id = uuid::Uuid::new_v4().to_string();
+    let spec = crate::downloads::DownloadSpec {
+        source,
+        repo,
+        files,
+        name: display,
+        total,
+    };
+    let (view, token) = state.downloads.install(id.clone(), spec, dests);
+    let _ = app.emit("hub:progress", view);
+    spawn_hub_worker(app, Arc::clone(&state), id.clone(), token);
+    Ok(id)
+}
+
+/// Met en pause un téléchargement (le fichier partiel est conservé).
+#[tauri::command]
+pub async fn hub_download_pause(app: AppHandle, state: S<'_>, id: String) -> CmdResult<()> {
+    if !state.downloads.pause(&id) {
+        return Err(CmdError::invalid("ce téléchargement n'est pas en cours"));
+    }
+    if let Some(view) = state.downloads.view(&id) {
+        let _ = app.emit("hub:progress", view);
+    }
+    Ok(())
+}
+
+/// Reprend un téléchargement en pause ou en erreur (requête HTTP Range).
+#[tauri::command]
+pub async fn hub_download_resume(app: AppHandle, state: S<'_>, id: String) -> CmdResult<()> {
+    let Some(token) = state.downloads.resume(&id) else {
+        return Err(CmdError::invalid("ce téléchargement n'est pas en pause"));
+    };
+    if let Some(view) = state.downloads.view(&id) {
+        let _ = app.emit("hub:progress", view);
+    }
+    spawn_hub_worker(app, Arc::clone(&state), id, token);
+    Ok(())
+}
+
+/// Annule un téléchargement et supprime les fichiers partiels.
+#[tauri::command]
+pub async fn hub_download_cancel(app: AppHandle, state: S<'_>, id: String) -> CmdResult<()> {
+    if !state.downloads.cancel(&id) {
+        state.downloads.remove(&id);
+        return Ok(());
+    }
+    if let Some(view) = state.downloads.view(&id)
+        && view.status == "cancelled"
+    {
+        let _ = app.emit("hub:progress", view);
+    }
+    Ok(())
+}
+
+/// Retire un téléchargement terminé de la liste.
+#[tauri::command]
+pub async fn hub_download_remove(state: S<'_>, id: String) -> CmdResult<()> {
+    state.downloads.remove(&id);
+    Ok(())
+}

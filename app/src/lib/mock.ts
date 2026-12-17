@@ -17,6 +17,8 @@ import type {
   McpServerView,
   RovoStatus,
   LocalModel,
+  HubDownloadView,
+  HubSource,
 } from "./contract";
 import { activePath } from "./tree";
 
@@ -70,6 +72,8 @@ interface State {
   integrations: Map<IntegrationId, IntegrationInfo>;
   /** Téléchargements HF simulés : id → nom du modèle. */
   pulls: Map<string, string>;
+  /** Téléchargements directs de hubs simulés. */
+  hubDownloads: Map<string, HubDownloadView>;
   /** Serveurs MCP simulés. */
   mcp: Map<string, McpServerView>;
   /** Diagnostic Rovo Dev simulé. */
@@ -118,10 +122,12 @@ function freshState(): State {
       "pull:done": new Set(),
       "code:approval": new Set(),
       "engine:progress": new Set(),
+      "hub:progress": new Set(),
     },
     seq: 0,
     delay: 18,
     pulls: new Map(),
+    hubDownloads: new Map(),
     mcp: new Map(),
     locals: [],
     rovo: {
@@ -613,6 +619,181 @@ const impl: Impl = {
         error: { code: "cancelled", message: "Téléchargement annulé" },
       });
     }
+    return null;
+  },
+  hub_search: ({ source, query }) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    if (q.includes("/")) return [{ id: query.trim(), downloads: 0, likes: 0, updated: null }];
+    const repos =
+      source === "modelscope"
+        ? [
+            { id: "Qwen/Qwen2.5-7B-Instruct-GGUF", downloads: 88000, likes: 520, updated: null },
+            { id: "unsloth/Qwen3-8B-GGUF", downloads: 41000, likes: 260, updated: null },
+          ]
+        : [
+            { id: "bartowski/Llama-3.2-3B-Instruct-GGUF", downloads: 120000, likes: 840, updated: null },
+            { id: "unsloth/Qwen3-8B-GGUF", downloads: 98000, likes: 610, updated: null },
+          ];
+    return repos.filter((r) => r.id.toLowerCase().includes(q));
+  },
+  hub_files: ({ repo }) => [
+    {
+      path: "model-Q4_K_M.gguf",
+      size: 2_500_000_000,
+      quant: "Q4_K_M",
+      ollamaName: `hf.co/${repo}:Q4_K_M`,
+      parts: ["model-Q4_K_M.gguf"],
+    },
+    {
+      path: "model-Q8_0-00001-of-00002.gguf",
+      size: 4_100_000_000,
+      quant: "Q8_0",
+      ollamaName: `hf.co/${repo}:Q8_0`,
+      parts: ["model-Q8_0-00001-of-00002.gguf", "model-Q8_0-00002-of-00002.gguf"],
+    },
+  ],
+  ollama_installed: () => [
+    {
+      name: "llama3.2:3b",
+      size: 2_019_393_189,
+      modifiedAt: "2026-01-01T00:00:00Z",
+      family: "llama",
+      parameterSize: "3.2B",
+      quantization: "Q4_K_M",
+    },
+    {
+      name: "qwen3:8b",
+      size: 5_200_000_000,
+      modifiedAt: "2026-01-02T00:00:00Z",
+      family: "qwen3",
+      parameterSize: "8B",
+      quantization: "Q4_K_M",
+    },
+  ],
+  lmstudio_scan: () => [
+    {
+      path: "C:\\Users\\demo\\.lmstudio\\models\\bartowski\\Llama-3.2-3B-Instruct-GGUF\\Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+      name: "Llama-3.2-3B-Instruct-Q4_K_M",
+      size: 2_500_000_000,
+    },
+  ],
+  hub_downloads: () => [...state.hubDownloads.values()].map((d) => ({ ...d })),
+  hub_download: ({ source, repo, files, name, total }) => {
+    const id = newId("dl");
+    const entry: HubDownloadView = {
+      id,
+      source: source as HubSource,
+      repo,
+      name: name || files[0] || "modèle",
+      files: files.length,
+      total: total ?? 1_000_000,
+      received: 0,
+      status: "downloading",
+      error: null,
+      localId: null,
+    };
+    state.hubDownloads.set(id, entry);
+    emit("hub:progress", { ...entry });
+    const tick = () => {
+      const d = state.hubDownloads.get(id);
+      if (!d || d.status !== "downloading") return;
+      const totalBytes = d.total ?? 1_000_000;
+      d.received = Math.min(totalBytes, d.received + totalBytes / 5);
+      if (d.received >= totalBytes) {
+        d.status = "done";
+        const localId = d.name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
+        d.localId = localId;
+        if (!state.locals.some((m) => m.id === localId)) {
+          state.locals.push({
+            id: localId,
+            name: d.name,
+            path: `C:\\Users\\demo\\hub\\${localId}.gguf`,
+            format: "GGUF v3",
+            quantization: null,
+            architecture: null,
+            contextLength: null,
+            sizeBytes: totalBytes,
+            chatTemplate: true,
+            importedAt: now(),
+            loaded: false,
+            compatible: "ok",
+          });
+        }
+        emit("hub:progress", { ...d });
+        return;
+      }
+      emit("hub:progress", { ...d });
+      state.timers.set(`hub:${id}`, setTimeout(tick, Math.max(4, state.delay * 3)));
+    };
+    state.timers.set(`hub:${id}`, setTimeout(tick, Math.max(4, state.delay * 3)));
+    return id;
+  },
+  hub_download_pause: ({ id }) => {
+    const d = state.hubDownloads.get(id) ?? notFound("Téléchargement");
+    if (d.status !== "downloading") throw { code: "invalid_request", message: "téléchargement non actif" };
+    d.status = "paused";
+    const t = state.timers.get(`hub:${id}`);
+    if (t) clearTimeout(t);
+    state.timers.delete(`hub:${id}`);
+    emit("hub:progress", { ...d });
+    return null;
+  },
+  hub_download_resume: ({ id }) => {
+    const d = state.hubDownloads.get(id) ?? notFound("Téléchargement");
+    if (d.status !== "paused" && d.status !== "error") {
+      throw { code: "invalid_request", message: "téléchargement non en pause" };
+    }
+    d.status = "downloading";
+    d.error = null;
+    emit("hub:progress", { ...d });
+    const tick = () => {
+      const cur = state.hubDownloads.get(id);
+      if (!cur || cur.status !== "downloading") return;
+      const totalBytes = cur.total ?? 1_000_000;
+      cur.received = Math.min(totalBytes, cur.received + totalBytes / 5);
+      if (cur.received >= totalBytes) {
+        cur.status = "done";
+        const localId = cur.name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
+        cur.localId = localId;
+        if (!state.locals.some((m) => m.id === localId)) {
+          state.locals.push({
+            id: localId,
+            name: cur.name,
+            path: `C:\\Users\\demo\\hub\\${localId}.gguf`,
+            format: "GGUF v3",
+            quantization: null,
+            architecture: null,
+            contextLength: null,
+            sizeBytes: totalBytes,
+            chatTemplate: true,
+            importedAt: now(),
+            loaded: false,
+            compatible: "ok",
+          });
+        }
+        emit("hub:progress", { ...cur });
+        return;
+      }
+      emit("hub:progress", { ...cur });
+      state.timers.set(`hub:${id}`, setTimeout(tick, Math.max(4, state.delay * 3)));
+    };
+    state.timers.set(`hub:${id}`, setTimeout(tick, Math.max(4, state.delay * 3)));
+    return null;
+  },
+  hub_download_cancel: ({ id }) => {
+    const d = state.hubDownloads.get(id);
+    if (d) {
+      d.status = "cancelled";
+      const t = state.timers.get(`hub:${id}`);
+      if (t) clearTimeout(t);
+      state.timers.delete(`hub:${id}`);
+      emit("hub:progress", { ...d });
+    }
+    return null;
+  },
+  hub_download_remove: ({ id }) => {
+    state.hubDownloads.delete(id);
     return null;
   },
   list_importable_sessions: () => [

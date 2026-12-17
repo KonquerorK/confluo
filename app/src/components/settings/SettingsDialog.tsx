@@ -23,8 +23,7 @@ import { Button } from "../ui/button";
 import { Field, Input, Select } from "../ui/input";
 import { Dialog, DialogContent, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/overlay";
 import { CustomPalettes } from "./CustomPalettes";
-import { HfModels } from "./HfModels";
-import { LocalModels } from "./LocalModels";
+import { ModelsTab } from "./ModelsTab";
 import { IntegrationsTab } from "./IntegrationsTab";
 import { McpTab } from "./McpTab";
 import { ProvidersTab } from "./ProvidersTab";
@@ -474,11 +473,7 @@ export function SettingsDialog() {
                   <ProvidersTab />
                 </TabsContent>
                 <TabsContent value="models">
-                  <div className="flex flex-col gap-6">
-                    <LocalModels />
-                    <div className="h-px bg-border" />
-                    <HfModels />
-                  </div>
+                  <ModelsTab />
                 </TabsContent>
                 <TabsContent value="mcp">
                   <McpTab />

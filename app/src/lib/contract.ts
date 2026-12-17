@@ -303,6 +303,44 @@ export interface GgufFile {
   quant?: string | null;
   /** Nom à tirer avec Ollama (`hf.co/<repo>:<quant>`). */
   ollamaName: string;
+  /** Parties d'un GGUF découpé, la principale d'abord. */
+  parts?: string[];
+}
+
+/** Hub de modèles interrogeable. */
+export type HubSource = "huggingface" | "modelscope";
+
+export type HubDownloadStatus = "downloading" | "paused" | "done" | "error" | "cancelled";
+
+/** Téléchargement direct d'un GGUF depuis un hub (avec pause / reprise). */
+export interface HubDownloadView {
+  id: string;
+  source: HubSource;
+  repo: string;
+  name: string;
+  /** Nombre de parties (1 pour un GGUF simple). */
+  files: number;
+  total: number | null;
+  received: number;
+  status: HubDownloadStatus;
+  error: string | null;
+  /** `local/<id>` une fois importé dans le moteur local. */
+  localId: string | null;
+}
+
+export interface OllamaModel {
+  name: string;
+  size: number;
+  modifiedAt?: string | null;
+  family?: string | null;
+  parameterSize?: string | null;
+  quantization?: string | null;
+}
+
+export interface LocalGguf {
+  path: string;
+  name: string;
+  size: number;
 }
 
 export interface PullProgress {
@@ -396,6 +434,25 @@ export interface Commands {
   /** Tire un modèle Hugging Face via la source Ollama ; renvoie l'id du pull. */
   pull_model: [{ name: string; providerId?: string | null }, string];
   cancel_pull: [{ pullId: string }, null];
+  /** Recherche unifiée sur un hub (Hugging Face ou ModelScope). */
+  hub_search: [{ source: HubSource; query: string }, HfRepo[]];
+  /** Fichiers GGUF d'un dépôt sur un hub. */
+  hub_files: [{ source: HubSource; repo: string }, GgufFile[]];
+  /** Modèles déjà installés dans Ollama. */
+  ollama_installed: [{ providerId?: string | null }, OllamaModel[]];
+  /** Fichiers GGUF déjà présents dans les dossiers LM Studio. */
+  lmstudio_scan: [Record<string, never>, LocalGguf[]];
+  /** Téléchargements de hubs connus (en cours, en pause, terminés). */
+  hub_downloads: [Record<string, never>, HubDownloadView[]];
+  /** Démarre un téléchargement direct (reprise automatique d'un `.part` existant). */
+  hub_download: [
+    { source: HubSource; repo: string; files: string[]; name: string; total?: number | null },
+    string,
+  ];
+  hub_download_pause: [{ id: string }, null];
+  hub_download_resume: [{ id: string }, null];
+  hub_download_cancel: [{ id: string }, null];
+  hub_download_remove: [{ id: string }, null];
   /** Sessions free-pi / pi / Rovo Dev trouvées sur la machine. */
   list_importable_sessions: [Record<string, never>, ImportableSession[]];
   /** Recopie une session en conversation Confluo (idempotent). */
@@ -464,6 +521,7 @@ export interface Events {
   "chat:title": ChatTitleEvent;
   "pull:progress": PullProgress;
   "pull:done": PullDone;
+  "hub:progress": HubDownloadView;
   "code:approval": CodeApprovalRequest;
   "engine:progress": EngineProgress;
 }

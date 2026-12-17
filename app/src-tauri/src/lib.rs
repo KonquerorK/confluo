@@ -5,6 +5,7 @@ pub mod catalogs;
 pub mod chat;
 pub mod code;
 pub mod commands;
+pub mod downloads;
 pub mod error;
 pub mod hub;
 pub mod integrations;
@@ -81,6 +82,7 @@ pub fn run() {
             show_main(app)
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = default_data_dir();
             let state =
@@ -166,6 +168,16 @@ pub fn run() {
             commands::tts_list_voices,
             commands::tts_speak,
             commands::tts_stop,
+            commands::hub_search,
+            commands::hub_files,
+            commands::ollama_installed,
+            commands::lmstudio_scan,
+            commands::hub_downloads,
+            commands::hub_download,
+            commands::hub_download_pause,
+            commands::hub_download_resume,
+            commands::hub_download_cancel,
+            commands::hub_download_remove,
         ])
         .build(tauri::generate_context!());
 

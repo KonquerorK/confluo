@@ -7,7 +7,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Cpu,
+  FileSearch,
   FolderOpen,
+  FolderSearch,
   HardDrive,
   Loader2,
   Play,
@@ -19,6 +21,7 @@ import { useTranslation } from "react-i18next";
 import { api, on, toAppError } from "@/lib/api";
 import type { EngineProgress, LocalModel } from "@/lib/contract";
 import { keys } from "@/lib/queries";
+import { pickFile, pickFolder } from "@/lib/picker";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -96,11 +99,35 @@ export function LocalModels() {
       list.length === 0 ? t("local.scanEmpty") : t("local.scanDone", { count: list.length }),
     );
 
-  const doImport = () =>
-    void run("import", () => api.localImportModel(path.trim()), (list) => {
+  const importFrom = (target: string) =>
+    void run("import", () => api.localImportModel(target), (list) => {
       setPath("");
       return t("local.importDone", { count: list.length });
     });
+
+  const doImport = () => {
+    const target = path.trim();
+    if (target) importFrom(target);
+  };
+
+  const browseFile = async () => {
+    const file = await pickFile({
+      title: t("local.pickFile"),
+      filters: [{ name: "GGUF", extensions: ["gguf"] }],
+    });
+    if (file) {
+      setPath(file);
+      importFrom(file);
+    }
+  };
+
+  const browseFolder = async () => {
+    const dir = await pickFolder(t("local.pickFolder"));
+    if (dir) {
+      setPath(dir);
+      importFrom(dir);
+    }
+  };
 
   const load = (m: LocalModel) =>
     void run(`load:${m.id}`, () => api.localLoadModel(m.id), () => t("local.loadDone", { name: m.name }));
@@ -136,6 +163,15 @@ export function LocalModels() {
         />
         <Button disabled={busy !== null || !path.trim()} onClick={doImport}>
           {busy === "import" ? <Loader2 className="animate-spin" /> : <FolderOpen />} {t("local.import")}
+        </Button>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void browseFile()}>
+          <FileSearch /> {t("local.browseFile")}
+        </Button>
+        <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void browseFolder()}>
+          <FolderSearch /> {t("local.browseFolder")}
         </Button>
       </div>
 

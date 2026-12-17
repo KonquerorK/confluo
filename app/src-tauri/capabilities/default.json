@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Permissions minimales de la fenêtre principale : IPC, événements, ouverture de liens http(s) dans le navigateur système.",
   "windows": ["main"],
-  "permissions": ["core:default", "opener:default"]
+  "permissions": ["core:default", "opener:default", "dialog:default"]
 }

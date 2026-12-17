@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use confluo_core::router::Router;
@@ -195,10 +195,14 @@ pub struct AppState {
     pub store: Store,
     pub secrets: Arc<dyn SecretStore>,
     pub router: Arc<Router>,
+    /// Dossier de données de l'application (modèles, hub, MCP…).
+    pub data_dir: PathBuf,
     server: tokio::sync::Mutex<ServerSlot>,
     generations: Mutex<HashMap<String, CancellationToken>>,
     /// Téléchargements de modèles en cours (id de pull → annulation).
     pulls: Mutex<HashMap<String, CancellationToken>>,
+    /// Téléchargements directs depuis les hubs (pause / reprise).
+    pub downloads: crate::downloads::DownloadManager,
     /// Mode Code : exécutions d'agent et approbations en attente.
     pub code: Arc<crate::code::CodeRuntime>,
     /// Serveurs MCP configurés et connectés.
@@ -214,10 +218,11 @@ impl AppState {
             data_dir,
         ))));
         let local = Arc::new(crate::local::LocalEngine::load(data_dir));
-        Self::with_store(store, secrets, mcp, local).await
+        Self::with_store(data_dir, store, secrets, mcp, local).await
     }
 
     pub async fn with_store(
+        data_dir: &Path,
         store: Store,
         secrets: Arc<dyn SecretStore>,
         mcp: Arc<crate::mcp::McpManager>,
@@ -228,9 +233,11 @@ impl AppState {
             store,
             secrets,
             router,
+            data_dir: data_dir.to_path_buf(),
             server: tokio::sync::Mutex::new(ServerSlot::default()),
             generations: Mutex::new(HashMap::new()),
             pulls: Mutex::new(HashMap::new()),
+            downloads: crate::downloads::DownloadManager::new(),
             code: Arc::new(crate::code::CodeRuntime::new()),
             mcp,
             local,
@@ -776,6 +783,7 @@ impl AppState {
         if let Ok(p) = self.pulls.lock() {
             p.values().for_each(CancellationToken::cancel);
         }
+        self.downloads.pause_all();
         if let Ok(g) = self.generations.lock() {
             for t in g.values() {
                 t.cancel();

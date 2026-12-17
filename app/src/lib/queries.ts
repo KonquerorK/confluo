@@ -10,6 +10,7 @@ import { DeltaBuffer } from "./streaming";
 
 export const keys = {
   models: ["models"] as const,
+  localModels: ["local-models"] as const,
   providers: ["providers"] as const,
   conversations: (q: string) => ["conversations", q] as const,
   allConversations: ["conversations"] as const,

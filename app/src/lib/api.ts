@@ -93,6 +93,16 @@ export const api = {
   pullModel: (name: string, providerId?: string | null) =>
     call("pull_model", { name, providerId: providerId ?? null }),
   cancelPull: (pullId: string) => call("cancel_pull", { pullId }),
+  hubSearch: (source: Args<"hub_search">["source"], query: string) => call("hub_search", { source, query }),
+  hubFiles: (source: Args<"hub_files">["source"], repo: string) => call("hub_files", { source, repo }),
+  ollamaInstalled: (providerId?: string | null) => call("ollama_installed", { providerId: providerId ?? null }),
+  lmstudioScan: () => call("lmstudio_scan", none),
+  hubDownloads: () => call("hub_downloads", none),
+  hubDownload: (a: Args<"hub_download">) => call("hub_download", a),
+  hubDownloadPause: (id: string) => call("hub_download_pause", { id }),
+  hubDownloadResume: (id: string) => call("hub_download_resume", { id }),
+  hubDownloadCancel: (id: string) => call("hub_download_cancel", { id }),
+  hubDownloadRemove: (id: string) => call("hub_download_remove", { id }),
   listImportableSessions: () => call("list_importable_sessions", none),
   importSession: (source: Args<"import_session">["source"], id: string) =>
     call("import_session", { source, id }),
