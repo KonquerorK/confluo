@@ -196,6 +196,40 @@ impl Default for ServerSettings {
     }
 }
 
+/// Réglages voix : dictée (transcription via un fournisseur compatible
+/// OpenAI `/audio/transcriptions`) et lecture des réponses (TTS système).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VoiceSettings {
+    /// Lit automatiquement les réponses à voix haute.
+    pub speak_replies: bool,
+    /// Voix système choisie (vide = voix par défaut).
+    pub tts_voice: Option<String>,
+    /// Débit de lecture (0,5 à 2).
+    pub rate: f32,
+    /// Fournisseur utilisé pour la dictée (vide = premier compatible OpenAI).
+    pub transcribe_provider: Option<String>,
+    /// Modèle de transcription (défaut `whisper-1`).
+    pub transcribe_model: String,
+    /// Langue de dictée au format BCP 47 (ex. `fr-FR`, vide = auto).
+    pub language: Option<String>,
+}
+
+impl Default for VoiceSettings {
+    fn default() -> Self {
+        Self {
+            speak_replies: false,
+            tts_voice: None,
+            rate: 1.0,
+            transcribe_provider: None,
+            transcribe_model: "whisper-1".into(),
+            language: None,
+        }
+    }
+}
+
+pub const DEFAULT_PROFILE_EMAIL: &str = "the-konqueror@proton.me";
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
@@ -205,6 +239,9 @@ pub struct AppSettings {
     pub privacy_mode: bool,
     pub send_on_enter: bool,
     pub default_model: Option<String>,
+    pub voice: VoiceSettings,
+    /// E-mail de contact affiché dans les réglages.
+    pub profile_email: String,
 }
 
 impl Default for AppSettings {
@@ -216,6 +253,8 @@ impl Default for AppSettings {
             privacy_mode: false,
             send_on_enter: true,
             default_model: None,
+            voice: VoiceSettings::default(),
+            profile_email: DEFAULT_PROFILE_EMAIL.into(),
         }
     }
 }
@@ -252,6 +291,22 @@ impl AppSettings {
             if !(o.starts_with("http://") || o.starts_with("https://")) {
                 return Err(format!("origine CORS invalide : {o}"));
             }
+        }
+        if !self.voice.rate.is_finite() || !(0.5..=2.0).contains(&self.voice.rate) {
+            return Err("débit de lecture hors limites (0,5 à 2)".into());
+        }
+        let model = self.voice.transcribe_model.trim();
+        if model.is_empty() || model.len() > 128 || model.contains(['\n', '\r', '\0']) {
+            return Err("modèle de transcription invalide".into());
+        }
+        if let Some(lang) = &self.voice.language
+            && (lang.len() > 16 || !lang.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        {
+            return Err("langue de dictée invalide".into());
+        }
+        let email = self.profile_email.trim();
+        if email.len() > 254 || email.chars().any(|c| c.is_control() || c == ' ') {
+            return Err("e-mail de profil invalide".into());
         }
         Ok(())
     }

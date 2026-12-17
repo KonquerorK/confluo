@@ -1202,6 +1202,55 @@ mod tests {
         assert!(manager.call_tool("absent", "t", json!({})).await.is_err());
     }
 
+    /// Vrai serveur MCP officiel (@modelcontextprotocol/server-filesystem) via npx.
+    #[tokio::test]
+    #[ignore = "lance un vrai serveur MCP via npx (réseau requis)"]
+    async fn real_npx_filesystem_server_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("confluo-mcp-fs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("dossier");
+        std::fs::write(dir.join("bonjour.txt"), "salut confluo").expect("fichier");
+        let manager = McpManager::load(None);
+        let mut cfg = stdio_cfg("fs", "npx");
+        cfg.args = vec![
+            "-y".into(),
+            "@modelcontextprotocol/server-filesystem".into(),
+            dir.display().to_string(),
+        ];
+        manager.upsert(cfg).await.expect("connexion");
+        let views = manager.list().await;
+        assert!(views[0].connected, "erreur : {:?}", views[0].error);
+        let tools = manager.tools_for_agent().await;
+        assert!(
+            tools.iter().any(|t| t.tool == "list_directory"),
+            "outils : {:?}",
+            tools.iter().map(|t| &t.tool).collect::<Vec<_>>()
+        );
+        let (text, is_err) = manager
+            .call_tool(
+                "fs",
+                "list_directory",
+                json!({"path": dir.display().to_string()}),
+            )
+            .await
+            .expect("appel list_directory");
+        assert!(!is_err, "{text}");
+        assert!(text.contains("bonjour.txt"), "{text}");
+        if tools.iter().any(|t| t.tool == "read_text_file") {
+            let (text, is_err) = manager
+                .call_tool(
+                    "fs",
+                    "read_text_file",
+                    json!({"path": dir.join("bonjour.txt").display().to_string()}),
+                )
+                .await
+                .expect("appel read_text_file");
+            assert!(!is_err, "{text}");
+            assert!(text.contains("salut confluo"), "{text}");
+        }
+        manager.shutdown().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Serveur MCP stdio factice en Node (ignoré si node est absent).
     #[tokio::test]
     async fn stdio_roundtrip_with_fake_server() {

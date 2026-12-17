@@ -22,6 +22,7 @@ export type SettingsTab =
   | "providers"
   | "models"
   | "mcp"
+  | "voice"
   | "appearance"
   | "server"
   | "integrations"

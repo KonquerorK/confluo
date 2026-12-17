@@ -11,6 +11,7 @@ pub mod integrations;
 pub mod mcp;
 pub mod sessions;
 pub mod state;
+pub mod voice;
 
 use std::sync::Arc;
 
@@ -141,6 +142,7 @@ pub fn run() {
             commands::mcp_delete_server,
             commands::mcp_import_config,
             commands::mcp_refresh,
+            commands::transcribe_audio,
         ])
         .build(tauri::generate_context!());
 

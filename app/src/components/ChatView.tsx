@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, PanelLeft, ShieldCheck } from "lucide-react";
+import { ArrowDown, PanelLeft, ShieldCheck, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, toAppError } from "@/lib/api";
@@ -9,6 +9,7 @@ import { useUi, type StreamState } from "@/lib/store";
 import { formatPercent } from "@/lib/context";
 import { buildIndex, defaultLeaf, pathTo, siblingPosition, switchSibling } from "@/lib/tree";
 import { cn } from "@/lib/utils";
+import { speak, stopSpeaking } from "@/lib/voice";
 import { Composer } from "./Composer";
 import { ContextPanel, ContextRing, useContextUsage } from "./ContextPanel";
 import { EffortPicker } from "./EffortPicker";
@@ -69,6 +70,8 @@ export function ChatView() {
   const stick = useRef(true);
   const [atBottom, setAtBottom] = useState(true);
   const [effort, setEffort] = useState<ReasoningEffort | null>(null);
+  const spokenRef = useRef<Set<string>>(new Set());
+  const spokenConvRef = useRef<string | null>(null);
 
   const privacy = settings.data?.privacyMode ?? false;
   const modelList = useMemo(() => models.data ?? [], [models.data]);
@@ -125,6 +128,50 @@ export function ChatView() {
   const stop = useCallback(() => {
     if (streamingNode) void api.stopGeneration(streamingNode.id);
   }, [streamingNode]);
+
+  const speakOn = settings.data?.voice.speakReplies ?? false;
+
+  const toggleSpeak = async () => {
+    const s = settings.data;
+    if (!s) return;
+    try {
+      const saved = await api.saveSettings({ ...s, voice: { ...s.voice, speakReplies: !s.voice.speakReplies } });
+      qc.setQueryData(keys.settings, saved);
+      if (!saved.voice.speakReplies) stopSpeaking();
+    } catch (e) {
+      setError(toAppError(e).message);
+    }
+  };
+
+  // Lecture automatique des nouvelles réponses (les messages déjà chargés ne sont pas relus).
+  useEffect(() => {
+    if (!speakOn || !activeId || !detail) return;
+    if (spokenConvRef.current !== activeId) {
+      spokenConvRef.current = activeId;
+      spokenRef.current = new Set(
+        path.filter((n) => n.role === "assistant" && n.status === "complete").map((n) => n.id),
+      );
+      return;
+    }
+    const voice = settings.data?.voice;
+    for (const n of path) {
+      if (n.role !== "assistant" || n.status !== "complete" || spokenRef.current.has(n.id)) continue;
+      const st = streams[n.id];
+      if (st && !st.done) continue;
+      spokenRef.current.add(n.id);
+      const text = n.content
+        .filter((b) => b.type === "text")
+        .map((b) => (b.type === "text" ? b.text : ""))
+        .join("\n\n");
+      if (text.trim()) {
+        speak(text, {
+          voiceName: voice?.ttsVoice,
+          rate: voice?.rate,
+          lang: settings.data?.language === "en" ? "en-US" : "fr-FR",
+        });
+      }
+    }
+  }, [speakOn, activeId, detail, path, streams, settings.data]);
 
   // Échap = stop pendant la génération.
   useEffect(() => {
@@ -233,6 +280,19 @@ export function ChatView() {
             <ShieldCheck className="size-3.5" /> {t("privacy.badge")}
           </span>
         ) : null}
+        {noModels ? null : (
+          <Button
+            size="icon"
+            variant="ghost"
+            onClick={() => void toggleSpeak()}
+            aria-pressed={speakOn}
+            aria-label={t("voice.speakReplies")}
+            title={speakOn ? t("voice.speakingOn") : t("voice.speakingOff")}
+            className={cn(speakOn && "text-accent")}
+          >
+            {speakOn ? <Volume2 /> : <VolumeX />}
+          </Button>
+        )}
         {noModels ? null : (
           <Button
             size="sm"

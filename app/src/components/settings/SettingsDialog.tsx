@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Blocks, Cable, Check, Copy, HardDrive, KeyRound, Monitor, Moon, Palette, Plug, Server, Shield, SlidersHorizontal, Sun } from "lucide-react";
+import { Blocks, Cable, Check, Copy, HardDrive, KeyRound, Monitor, Moon, Palette, Plug, Server, Shield, SlidersHorizontal, Sun, Volume2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, toAppError } from "@/lib/api";
@@ -25,6 +25,7 @@ import { HfModels } from "./HfModels";
 import { IntegrationsTab } from "./IntegrationsTab";
 import { McpTab } from "./McpTab";
 import { ProvidersTab } from "./ProvidersTab";
+import { VoiceTab } from "./VoiceTab";
 
 type PaletteKey = keyof Dict["appearance"]["palettes"];
 
@@ -98,6 +99,17 @@ function GeneralTab({ s, update }: { s: AppSettings; update: Update }) {
           <option value="fr">Français</option>
           <option value="en">English</option>
         </Select>
+      </Field>
+      <Field label={t("settings.profileEmail")} hint={t("settings.profileEmailHint")} htmlFor="st-email">
+        <Input
+          id="st-email"
+          type="email"
+          value={s.profileEmail}
+          onChange={(e) => update((x) => ({ ...x, profileEmail: e.target.value }))}
+          className="w-64"
+          maxLength={254}
+          spellCheck={false}
+        />
       </Field>
       <Field label={t("settings.sendOnEnter")} hint={t("settings.sendOnEnterHint")}>
         <Switch
@@ -402,6 +414,7 @@ const TABS: { id: SettingsTab; icon: ReactNode }[] = [
   { id: "providers", icon: <Plug /> },
   { id: "models", icon: <HardDrive /> },
   { id: "mcp", icon: <Cable /> },
+  { id: "voice", icon: <Volume2 /> },
   { id: "appearance", icon: <Palette /> },
   { id: "server", icon: <Server /> },
   { id: "integrations", icon: <Blocks /> },
@@ -468,6 +481,9 @@ export function SettingsDialog() {
                 </TabsContent>
                 <TabsContent value="integrations">
                   <IntegrationsTab />
+                </TabsContent>
+                <TabsContent value="voice">
+                  <VoiceTab s={settings} update={update} />
                 </TabsContent>
                 <TabsContent value="privacy">
                   <PrivacyTab s={settings} update={update} />

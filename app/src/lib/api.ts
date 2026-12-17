@@ -103,4 +103,6 @@ export const api = {
   mcpDeleteServer: (name: string) => call("mcp_delete_server", { name }),
   mcpImportConfig: (configJson: string) => call("mcp_import_config", { configJson }),
   mcpRefresh: () => call("mcp_refresh", none),
+  transcribeAudio: (audioBase64: string, mimeType: string) =>
+    call("transcribe_audio", { audioBase64, mimeType }),
 };

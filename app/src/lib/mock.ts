@@ -36,6 +36,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
   privacyMode: false,
   sendOnEnter: true,
   defaultModel: null,
+  voice: {
+    speakReplies: false,
+    ttsVoice: null,
+    rate: 1,
+    transcribeProvider: null,
+    transcribeModel: "whisper-1",
+    language: null,
+  },
+  profileEmail: "the-konqueror@proton.me",
 };
 
 interface Conv {
@@ -706,6 +715,10 @@ const impl: Impl = {
     return [...state.mcp.values()].map((s) => structuredClone(s));
   },
   mcp_refresh: () => [...state.mcp.values()].map((s) => structuredClone(s)),
+  transcribe_audio: ({ audioBase64 }) => {
+    if (!audioBase64) throw { code: "invalid_request", message: "enregistrement vide" };
+    return "Transcription simulée de votre dictée.";
+  },
   import_session: ({ source, id }) => {
     const tag = `import:${source}:${id}`;
     for (const c of state.conversations.values()) {

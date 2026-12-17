@@ -162,6 +162,19 @@ export interface ServerSettings {
   logPrompts: boolean;
 }
 
+export interface VoiceSettings {
+  /** Lit automatiquement les réponses à voix haute (TTS système). */
+  speakReplies: boolean;
+  ttsVoice: string | null;
+  /** Débit de lecture (0,5 à 2). */
+  rate: number;
+  /** Fournisseur de dictée (vide = premier fournisseur compatible OpenAI). */
+  transcribeProvider: string | null;
+  transcribeModel: string;
+  /** Langue de dictée BCP 47 (ex. fr-FR), vide = auto. */
+  language: string | null;
+}
+
 export interface AppSettings {
   appearance: AppearanceSettings;
   language: "fr" | "en";
@@ -169,6 +182,8 @@ export interface AppSettings {
   privacyMode: boolean;
   sendOnEnter: boolean;
   defaultModel: string | null;
+  voice: VoiceSettings;
+  profileEmail: string;
 }
 
 export type IntegrationId = "free-pi" | "pi";
@@ -345,6 +360,8 @@ export interface Commands {
   /** Importe un contenu `claude_desktop_config.json` (clé mcpServers). */
   mcp_import_config: [{ configJson: string }, McpServerView[]];
   mcp_refresh: [Record<string, never>, McpServerView[]];
+  /** Transcrit un enregistrement audio (base64) en texte (dictée). */
+  transcribe_audio: [{ audioBase64: string; mimeType: string }, string];
 }
 
 // ---------- Événements ----------

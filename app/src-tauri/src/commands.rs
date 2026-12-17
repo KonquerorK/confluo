@@ -479,3 +479,26 @@ pub async fn mcp_import_config(state: S<'_>, config_json: String) -> CmdResult<V
 pub async fn mcp_refresh(state: S<'_>) -> CmdResult<Vec<McpServerView>> {
     mcp::refresh(&state.mcp).await
 }
+
+// ---------- Voix : dictée ----------
+
+/// Transcrit un enregistrement audio (base64) via le fournisseur de dictée
+/// configuré (`/audio/transcriptions`, format OpenAI Whisper).
+#[tauri::command]
+pub async fn transcribe_audio(
+    state: S<'_>,
+    audio_base64: String,
+    mime_type: String,
+) -> CmdResult<String> {
+    let bytes = crate::voice::decode_base64(&audio_base64).map_err(CmdError::invalid)?;
+    crate::voice::validate_audio(&mime_type, &bytes).map_err(CmdError::invalid)?;
+    let settings = state.store.get_settings().await?;
+    crate::voice::transcribe(
+        &state.store,
+        state.secrets.as_ref(),
+        &settings.voice,
+        &mime_type,
+        &bytes,
+    )
+    .await
+}

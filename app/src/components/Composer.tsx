@@ -1,4 +1,4 @@
-import { ArrowUp, FileUp, FolderUp, Paperclip, Square } from "lucide-react";
+import { ArrowUp, FileUp, FolderUp, Loader2, Mic, Paperclip, Square } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -18,7 +18,9 @@ import {
   type Attachment,
   type ReadResult,
 } from "@/lib/attachments";
+import { api, toAppError } from "@/lib/api";
 import type { ContentBlock } from "@/lib/contract";
+import { blobToBase64, pickRecorderMime, recordingSupported } from "@/lib/voice";
 import { AttachmentChip } from "./FileCard";
 import { Button } from "./ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "./ui/overlay";
@@ -65,6 +67,84 @@ export function Composer({
   // Toujours la liste courante dans les gestionnaires natifs.
   const current = useRef(attachments);
   current.current = attachments;
+  // Dictée : enregistrement micro puis transcription (API Whisper du provider).
+  const [recording, setRecording] = useState(false);
+  const [recSecs, setRecSecs] = useState(0);
+  const [transcribing, setTranscribing] = useState(false);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (timerRef.current) clearInterval(timerRef.current);
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  const startDictation = async () => {
+    if (!recordingSupported()) return;
+    setNotice(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = pickRecorderMime();
+      const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      streamRef.current = stream;
+      recorderRef.current = rec;
+      chunksRef.current = [];
+      rec.ondataavailable = (e) => {
+        if (e.data.size > 0) chunksRef.current.push(e.data);
+      };
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+        recorderRef.current = null;
+        if (timerRef.current) clearInterval(timerRef.current);
+        if (mounted.current) {
+          setRecording(false);
+          setRecSecs(0);
+        }
+        const type = rec.mimeType || mime || "audio/webm";
+        const blob = new Blob(chunksRef.current, { type });
+        chunksRef.current = [];
+        if (!blob.size || !mounted.current) return;
+        setTranscribing(true);
+        void (async () => {
+          try {
+            const text = await api.transcribeAudio(await blobToBase64(blob), type);
+            if (!mounted.current) return;
+            if (text.trim()) {
+              setText((prev) => {
+                const sep = prev && !/\s$/.test(prev) ? " " : "";
+                return `${prev}${sep}${text.trim()}`;
+              });
+              requestAnimationFrame(() => ref.current?.focus());
+            }
+          } catch (e) {
+            if (mounted.current) setNotice(toAppError(e).message);
+          } finally {
+            if (mounted.current) setTranscribing(false);
+          }
+        })();
+      };
+      rec.start();
+      setRecording(true);
+      setRecSecs(0);
+      timerRef.current = setInterval(() => setRecSecs((s) => s + 1), 1000);
+    } catch {
+      setNotice(t("voice.micError"));
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  };
+
+  const stopDictation = () => {
+    recorderRef.current?.stop();
+  };
 
   // Hauteur automatique, bornée à 40 % de la fenêtre.
   useLayoutEffect(() => {
@@ -242,6 +322,32 @@ export function Composer({
               </MenuItem>
             </MenuContent>
           </Menu>
+          {recordingSupported() ? (
+            recording ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={stopDictation}
+                aria-label={t("voice.stopDictate")}
+                title={t("voice.stopDictate")}
+                className="gap-1.5 text-danger tabular-nums"
+              >
+                <span className="size-2 animate-pulse rounded-full bg-danger" />
+                {Math.floor(recSecs / 60)}:{String(recSecs % 60).padStart(2, "0")}
+              </Button>
+            ) : (
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                onClick={() => void startDictation()}
+                disabled={transcribing || streaming}
+                aria-label={t("voice.dictate")}
+                title={t("voice.dictate")}
+              >
+                {transcribing ? <Loader2 className="animate-spin" /> : <Mic />}
+              </Button>
+            )
+          ) : null}
           {modelSlot}
           {toolsSlot}
           <div className="flex-1" />
