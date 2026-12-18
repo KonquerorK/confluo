@@ -129,6 +129,9 @@ export const api = {
     call("code_context", { workspace, files }),
   codeListDir: (workspace: string, path: string) => call("code_list_dir", { workspace, path }),
   codeReadFile: (workspace: string, path: string) => call("code_read_file", { workspace, path }),
+  codeReadRaw: (workspace: string, path: string) => call("code_read_raw", { workspace, path }),
+  codeWriteFile: (workspace: string, path: string, content: string) =>
+    call("code_write_file", { workspace, path, content }),
   agentsList: () => call("agents_list", none),
   agentsSave: (definition: Args<"agents_save">["definition"]) =>
     call("agents_save", { definition }),

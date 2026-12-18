@@ -170,6 +170,8 @@ pub fn run() {
             commands::code_restore,
             commands::code_list_dir,
             commands::code_read_file,
+            commands::code_read_raw,
+            commands::code_write_file,
             commands::agents_list,
             commands::agents_save,
             commands::agents_delete,

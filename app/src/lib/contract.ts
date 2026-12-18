@@ -695,6 +695,10 @@ export interface Commands {
   code_list_dir: [{ workspace: string; path: string }, CodeFileEntry[]];
   /** Lit un fichier texte du projet (numéroté, 200 Ko max). */
   code_read_file: [{ workspace: string; path: string }, string];
+  /** Lit le contenu brut d'un fichier texte pour l'éditeur (512 Ko max). */
+  code_read_raw: [{ workspace: string; path: string }, string];
+  /** Enregistre le contenu texte d'un fichier existant du projet. */
+  code_write_file: [{ workspace: string; path: string; content: string }, number];
   /** Fournisseurs d'agents du mode Code (ACP / CLI). */
   agents_list: [Record<string, never>, AgentView[]];
   agents_save: [{ definition: AgentDefinition }, AgentDefinition];

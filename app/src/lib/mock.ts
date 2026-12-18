@@ -87,6 +87,8 @@ interface State {
   locals: LocalModel[];
   /** Journal des requêtes simulé (onglet Diagnostics). */
   requests: RequestRecord[];
+  /** Fichiers du projet simulé (volet Fichiers / éditeur). */
+  files: Map<string, string>;
 }
 
 function freshState(): State {
@@ -117,6 +119,11 @@ function freshState(): State {
   });
   return {
     conversations: new Map(),
+    files: new Map([
+      ["README.md", "# Projet de démonstration\n\nExemple de dépôt."],
+      ["src/main.rs", 'fn main() {\n    println!("bonjour");\n}'],
+      ["src/lib.ts", "export const demo = true;"],
+    ]),
     providers,
     settings: structuredClone(DEFAULT_SETTINGS),
     hasToken: false,
@@ -1188,16 +1195,28 @@ const impl: Impl = {
     throw { code: "invalid_request", message: `dossier introuvable : ${p}` };
   },
   code_read_file: ({ path }) => {
-    const files: Record<string, string> = {
-      "README.md": "    1  # Projet de démonstration\n    2\n    3  Exemple de dépôt.",
-      "src/main.rs": '    1  fn main() {\n    2      println!("bonjour");\n    3  }',
-      "src/lib.ts": "    1  export const demo = true;",
-    };
-    const content = files[path];
+    const content = state.files.get(path);
     if (content === undefined) {
       throw { code: "invalid_request", message: "fichier binaire : aperçu texte impossible" };
     }
+    return content
+      .split("\n")
+      .map((line, i) => `${String(i + 1).padStart(5)}  ${line}`)
+      .join("\n");
+  },
+  code_read_raw: ({ path }) => {
+    const content = state.files.get(path);
+    if (content === undefined) {
+      throw { code: "invalid_request", message: "fichier binaire : édition impossible" };
+    }
     return content;
+  },
+  code_write_file: ({ path, content }) => {
+    if (!state.files.has(path)) {
+      throw { code: "not_found", message: "fichier introuvable" };
+    }
+    state.files.set(path, content);
+    return content.length;
   },
   mcp_list_servers: () => [...state.mcp.values()].map((s) => structuredClone(s)),
   mcp_save_server: ({ config }) => {

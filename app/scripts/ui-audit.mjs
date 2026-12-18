@@ -340,7 +340,7 @@ async function main() {
   await auditCodePanel("code-diff-light", "/?demo&theme=light", null, ["src/demo.ts", "+const demo = true;"]);
   await auditCodePanel("code-points-light", "/?demo&theme=light", "Points", ["Avant modification de src/demo.ts", "Revenir à ce point"]);
   await auditCodePanel("code-taches-dark", "/?demo", "Tâches", ["Rédiger la réponse", "1 sur 2 terminées"]);
-  await auditCodePanel("code-fichiers-dark", "/?demo", "Fichiers", ["README.md", "src", "Aperçu en lecture seule"]);
+  await auditCodePanel("code-fichiers-dark", "/?demo", "Fichiers", ["README.md", "src", "Cliquez un fichier pour le lire ou l'éditer"]);
   await auditCodePanel("code-terminal-light", "/?demo&theme=light", "Terminal", [
     "Aucune commande exécutée dans cette session.",
   ]);

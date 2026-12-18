@@ -768,6 +768,52 @@ pub fn dir_entries(workspace: &Path, rel: &str) -> Result<Vec<DirEntryInfo>, Str
     Ok(out)
 }
 
+/// Lit le contenu brut d'un fichier texte du projet (éditeur manuel, 512 Ko max).
+pub fn read_text_file(workspace: &Path, rel: &str) -> Result<String, String> {
+    let rel = rel.trim();
+    if rel.is_empty() {
+        return Err("chemin vide".into());
+    }
+    let path = resolve_in_workspace(workspace, rel).map_err(|e| e.message)?;
+    let canon = crate::paths::canonical(&path).map_err(|e| format!("fichier introuvable : {e}"))?;
+    if !canon.starts_with(workspace) {
+        return Err("fichier hors du projet".into());
+    }
+    if canon.is_dir() {
+        return Err("ce chemin est un dossier".into());
+    }
+    let meta = std::fs::metadata(&canon).map_err(|e| format!("accès impossible : {e}"))?;
+    if meta.len() as usize > MAX_READ_BYTES * 2 {
+        return Err("fichier trop volumineux pour l'éditeur (512 Ko max)".into());
+    }
+    let bytes = std::fs::read(&canon).map_err(|e| format!("lecture impossible : {e}"))?;
+    if bytes.contains(&0) {
+        return Err("fichier binaire : édition impossible".into());
+    }
+    Ok(String::from_utf8_lossy(&bytes).to_string())
+}
+
+/// Écrit le contenu texte d'un fichier existant du projet (éditeur manuel).
+pub fn save_text_file(workspace: &Path, rel: &str, content: &str) -> Result<usize, String> {
+    let rel = rel.trim();
+    if rel.is_empty() {
+        return Err("chemin vide".into());
+    }
+    if content.len() > MAX_READ_BYTES * 2 {
+        return Err("contenu trop volumineux (512 Ko max)".into());
+    }
+    let path = resolve_in_workspace(workspace, rel).map_err(|e| e.message)?;
+    let canon = crate::paths::canonical(&path).map_err(|e| format!("fichier introuvable : {e}"))?;
+    if !canon.starts_with(workspace) {
+        return Err("fichier hors du projet".into());
+    }
+    if canon.is_dir() {
+        return Err("ce chemin est un dossier".into());
+    }
+    std::fs::write(&canon, content.as_bytes()).map_err(|e| format!("écriture impossible : {e}"))?;
+    Ok(content.len())
+}
+
 pub fn read_file(workspace: &Path, input: &Value) -> Result<String, String> {
     let rel = arg_str(input, "path").ok_or("paramètre 'path' manquant")?;
     let path = resolve_in_workspace(workspace, rel).map_err(|e| e.message)?;
@@ -2633,5 +2679,30 @@ mod dir_tests {
         std::fs::write(dir.join("bin.dat"), [0u8, 1, 2, 3]).expect("binaire");
         let err = read_file(&ws, &json!({"path": "bin.dat"})).expect_err("binaire refusé");
         assert!(err.contains("binaire"), "erreur : {err}");
+    }
+
+    #[test]
+    fn read_and_save_text_file_roundtrip_and_confinement() {
+        let dir = std::env::temp_dir().join(format!("confluo-edit-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("dossier");
+        std::fs::write(dir.join("a.txt"), "avant").expect("fichier");
+        let ws = crate::paths::canonical(&dir).expect("canon");
+        assert_eq!(read_text_file(&ws, "a.txt").expect("lecture"), "avant");
+        assert_eq!(
+            save_text_file(
+                &ws, "a.txt", "après
+"
+            )
+            .expect("écriture"),
+            7
+        );
+        assert_eq!(
+            read_text_file(&ws, "a.txt").expect("relecture"),
+            "après
+"
+        );
+        assert!(save_text_file(&ws, "../hors.txt", "x").is_err());
+        assert!(read_text_file(&ws, "").is_err());
+        assert!(save_text_file(&ws, ".", "x").is_err());
     }
 }

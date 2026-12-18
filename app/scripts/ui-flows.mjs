@@ -292,6 +292,12 @@ const flows = [
       await s.waitFor(`[...document.querySelectorAll("button")].some((b) => b.textContent.includes("README.md"))`, "liste des fichiers du projet");
       await s.run(`[...document.querySelectorAll("button")].find((b) => b.textContent.includes("README.md")).click(); return true;`);
       await s.expectText("# Projet de démonstration", "aperçu du fichier README");
+      // Édition puis enregistrement du fichier.
+      await s.run(`click(byText("button", "Modifier")); return true;`);
+      await s.run(`setV(byAria("Contenu du fichier"), "# Projet modifié"); return true;`);
+      await s.run(`click(byText("button", "Enregistrer")); return true;`);
+      await s.expectText("Fichier enregistré", "confirmation d'enregistrement");
+      await s.expectText("# Projet modifié", "aperçu après enregistrement");
       // Volet Terminal : état vide sans commande exécutée.
       await s.run(`document.querySelector('[role="tab"][aria-label="Terminal"]').click(); return true;`);
       await s.expectText("Aucune commande exécutée dans cette session.", "terminal vide");
@@ -306,7 +312,7 @@ const flows = [
       return [
         "contexte + fichiers inclus/introuvable + modes Plan/Manuel + envoi agent OK",
         "panneau: diff +3 −1, tâches 1/2, point de contrôle restaurable OK",
-        "panneau: redimensionnement clavier, volet Fichiers (README) et Terminal OK",
+        "panneau: redimensionnement clavier, volet Fichiers (lecture + édition/enregistrement) et Terminal OK",
         "commentaire de diff transmis à l'agent OK",
       ];
     },

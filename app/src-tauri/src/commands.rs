@@ -1469,3 +1469,25 @@ pub async fn code_read_file(workspace: String, path: String) -> CmdResult<String
     .await
     .map_err(|e| CmdError::new("internal", e.to_string()))?
 }
+
+/// Lit le contenu brut d'un fichier texte (éditeur du volet Fichiers).
+#[tauri::command]
+pub async fn code_read_raw(workspace: String, path: String) -> CmdResult<String> {
+    tokio::task::spawn_blocking(move || {
+        let ws = crate::code::resolve_workspace(&workspace)?;
+        crate::code::read_text_file(&ws, &path).map_err(CmdError::invalid)
+    })
+    .await
+    .map_err(|e| CmdError::new("internal", e.to_string()))?
+}
+
+/// Enregistre le contenu texte d'un fichier existant du projet.
+#[tauri::command]
+pub async fn code_write_file(workspace: String, path: String, content: String) -> CmdResult<usize> {
+    tokio::task::spawn_blocking(move || {
+        let ws = crate::code::resolve_workspace(&workspace)?;
+        crate::code::save_text_file(&ws, &path, &content).map_err(CmdError::invalid)
+    })
+    .await
+    .map_err(|e| CmdError::new("internal", e.to_string()))?
+}

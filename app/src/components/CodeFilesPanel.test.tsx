@@ -36,6 +36,20 @@ describe("CodeFilesPanel", () => {
     expect(await screen.findByRole("button", { name: /README\.md/ })).toBeInTheDocument();
   });
 
+  it("édite et enregistre un fichier du projet", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(await screen.findByRole("button", { name: /README\.md/ }));
+    expect(await screen.findByText(/# Projet de démonstration/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Modifier" }));
+    const editor = await screen.findByRole("textbox", { name: "Contenu du fichier" });
+    await user.clear(editor);
+    await user.type(editor, "# Projet modifié");
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Fichier enregistré");
+    expect(await screen.findByText(/# Projet modifié/)).toBeInTheDocument();
+  });
+
   it("invite à choisir un dossier de travail", () => {
     renderPanel("");
     expect(screen.getByText(/Choisissez un dossier de travail/)).toBeInTheDocument();
