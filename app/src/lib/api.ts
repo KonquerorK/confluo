@@ -127,6 +127,8 @@ export const api = {
     call("code_restore", { conversationId, checkpointId, workspace }),
   codeContext: (workspace: string, files: string[]) =>
     call("code_context", { workspace, files }),
+  codeListDir: (workspace: string, path: string) => call("code_list_dir", { workspace, path }),
+  codeReadFile: (workspace: string, path: string) => call("code_read_file", { workspace, path }),
   agentsList: () => call("agents_list", none),
   agentsSave: (definition: Args<"agents_save">["definition"]) =>
     call("agents_save", { definition }),

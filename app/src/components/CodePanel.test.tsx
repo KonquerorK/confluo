@@ -44,6 +44,8 @@ function props(patch: Partial<CodePanelProps> = {}): CodePanelProps {
     onTab: () => {},
     onClose: () => {},
     context: <div data-testid="context-body">contexte</div>,
+    files: <div data-testid="files-body">fichiers</div>,
+    terminal: <div data-testid="terminal-body">terminal</div>,
     edits,
     todos,
     checkpoints,
@@ -108,5 +110,19 @@ describe("CodePanel", () => {
   it("affiche un état vide explicite", () => {
     render(<CodePanel {...props({ tab: "diff", edits: [] })} />);
     expect(screen.getByText(/Aucune modification pour l'instant/)).toBeInTheDocument();
+  });
+
+  it("propose les volets Fichiers et Terminal et applique la largeur demandée", async () => {
+    const user = userEvent.setup();
+    const onTab = vi.fn();
+    const { rerender } = render(<CodePanel {...props({ tab: "files", onTab, width: 420 })} />);
+    expect(screen.getByTestId("files-body")).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Panneau du mode Code" })).toHaveStyle({ width: "420px" });
+    expect(screen.getByRole("tab", { name: "Fichiers" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Terminal" }));
+    expect(onTab).toHaveBeenCalledWith("terminal");
+    rerender(<CodePanel {...props({ tab: "terminal", onTab, width: 420 })} />);
+    expect(screen.getByTestId("terminal-body")).toBeInTheDocument();
+    expect(screen.queryByTestId("files-body")).toBeNull();
   });
 });

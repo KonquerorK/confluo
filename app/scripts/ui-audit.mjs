@@ -325,7 +325,7 @@ async function main() {
         const badge = document.querySelector('[aria-label^="Voir le diff"]');
         if (badge) badge.click();
         if (${JSON.stringify(tabText)}) {
-          const tab = [...document.querySelectorAll('[role="tab"]')].find((e) => e.textContent.includes(${JSON.stringify(tabText)}));
+          const tab = document.querySelector('[role="tab"][aria-label=' + JSON.stringify(${JSON.stringify(tabText)}) + ']');
           if (tab) tab.click();
         }
       })()`);
@@ -336,10 +336,14 @@ async function main() {
     });
     report.push(r);
   };
-  await auditCodePanel("code-diff", "/?demo", null, ["Diff", "src/demo.ts", "+const demo = true;"]);
-  await auditCodePanel("code-diff-light", "/?demo&theme=light", null, ["Diff", "src/demo.ts", "+const demo = true;"]);
+  await auditCodePanel("code-diff", "/?demo", null, ["src/demo.ts", "+const demo = true;"]);
+  await auditCodePanel("code-diff-light", "/?demo&theme=light", null, ["src/demo.ts", "+const demo = true;"]);
   await auditCodePanel("code-points-light", "/?demo&theme=light", "Points", ["Avant modification de src/demo.ts", "Revenir à ce point"]);
   await auditCodePanel("code-taches-dark", "/?demo", "Tâches", ["Rédiger la réponse", "1 sur 2 terminées"]);
+  await auditCodePanel("code-fichiers-dark", "/?demo", "Fichiers", ["README.md", "src", "Aperçu en lecture seule"]);
+  await auditCodePanel("code-terminal-light", "/?demo&theme=light", "Terminal", [
+    "Aucune commande exécutée dans cette session.",
+  ]);
 
   // Section « Agents (ACP / CLI) » en bas de l'onglet Intégrations.
   const auditAgents = async (name, url) => {

@@ -716,6 +716,58 @@ pub fn list_dir(workspace: &Path, input: &Value) -> Result<String, String> {
     Ok(out)
 }
 
+/// Entrée de dossier pour le volet Fichiers du mode Code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirEntryInfo {
+    pub name: String,
+    /// Chemin relatif au dossier de travail (séparateur `/`).
+    pub path: String,
+    pub is_dir: bool,
+    pub size: u64,
+}
+
+/// Liste un dossier du projet (tri : dossiers puis fichiers, par nom).
+pub fn dir_entries(workspace: &Path, rel: &str) -> Result<Vec<DirEntryInfo>, String> {
+    let rel = rel.trim();
+    let rel = rel.trim_start_matches('/').trim_end_matches('/');
+    let target = if rel.is_empty() { "." } else { rel };
+    let dir = resolve_in_workspace(workspace, target).map_err(|e| e.message)?;
+    let canon = crate::paths::canonical(&dir).map_err(|e| format!("dossier introuvable : {e}"))?;
+    if !canon.starts_with(workspace) {
+        return Err("dossier hors du projet".into());
+    }
+    if !canon.is_dir() {
+        return Err("ce chemin n'est pas un dossier".into());
+    }
+    let rd = std::fs::read_dir(&canon).map_err(|e| format!("lecture impossible : {e}"))?;
+    let mut out: Vec<DirEntryInfo> = Vec::new();
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let meta = e.metadata().ok();
+        let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+        let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+        let path = if rel.is_empty() {
+            name.clone()
+        } else {
+            format!("{rel}/{name}")
+        };
+        out.push(DirEntryInfo {
+            name,
+            path,
+            is_dir,
+            size,
+        });
+    }
+    out.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    out.truncate(MAX_LIST_ENTRIES);
+    Ok(out)
+}
+
 pub fn read_file(workspace: &Path, input: &Value) -> Result<String, String> {
     let rel = arg_str(input, "path").ok_or("paramètre 'path' manquant")?;
     let path = resolve_in_workspace(workspace, rel).map_err(|e| e.message)?;
@@ -734,6 +786,9 @@ pub fn read_file(workspace: &Path, input: &Value) -> Result<String, String> {
         ));
     }
     let bytes = std::fs::read(&canon).map_err(|e| format!("lecture impossible : {e}"))?;
+    if bytes.contains(&0) {
+        return Err("fichier binaire : aperçu texte impossible".into());
+    }
     let text = String::from_utf8_lossy(&bytes).to_string();
     let offset = input
         .get("offset")
@@ -2552,3 +2607,31 @@ mod tests {
 #[cfg(test)]
 #[path = "code_loop_tests.rs"]
 mod loop_tests;
+
+#[cfg(test)]
+mod dir_tests {
+    use super::*;
+
+    #[test]
+    fn dir_entries_lists_folders_first_and_confines_paths() {
+        let dir = std::env::temp_dir().join(format!("confluo-dir-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("src")).expect("dossier");
+        std::fs::write(dir.join("README.md"), "bonjour").expect("fichier");
+        std::fs::write(dir.join("src/main.rs"), "fn main() {}").expect("fichier");
+        let ws = crate::paths::canonical(&dir).expect("canon");
+        let root = dir_entries(&ws, "").expect("racine");
+        assert_eq!(root.len(), 2);
+        assert!(root[0].is_dir);
+        assert_eq!(root[0].path, "src");
+        assert_eq!(root[1].path, "README.md");
+        assert_eq!(root[1].size, 7);
+        let sub = dir_entries(&ws, "src").expect("sous-dossier");
+        assert_eq!(sub.len(), 1);
+        assert_eq!(sub[0].path, "src/main.rs");
+        assert!(dir_entries(&ws, "../..").is_err());
+        // Lecture d'un binaire refusée avec un message clair.
+        std::fs::write(dir.join("bin.dat"), [0u8, 1, 2, 3]).expect("binaire");
+        let err = read_file(&ws, &json!({"path": "bin.dat"})).expect_err("binaire refusé");
+        assert!(err.contains("binaire"), "erreur : {err}");
+    }
+}

@@ -9,11 +9,13 @@ import {
   CheckCircle2,
   Circle,
   FileDiff,
+  FolderTree,
   History,
   Info,
   ListTodo,
   Loader2,
   RotateCcw,
+  SquareTerminal,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -22,7 +24,7 @@ import type { Checkpoint, TodoItem } from "@/lib/contract";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
 
-export type CodePanelTab = "context" | "diff" | "todos" | "checkpoints";
+export type CodePanelTab = "context" | "files" | "diff" | "terminal" | "todos" | "checkpoints";
 
 /** Édition d'un fichier par l'agent (événement persisté ou en direct). */
 export interface CodeEditEntry {
@@ -37,7 +39,11 @@ export interface CodePanelProps {
   tab: CodePanelTab;
   onTab: (tab: CodePanelTab) => void;
   onClose: () => void;
+  /** Largeur du volet en pixels (redimensionnable par l'utilisateur). */
+  width?: number;
   context: ReactNode;
+  files: ReactNode;
+  terminal: ReactNode;
   edits: CodeEditEntry[];
   todos: TodoItem[];
   checkpoints: Checkpoint[];
@@ -306,7 +312,10 @@ export function CodePanel({
   tab,
   onTab,
   onClose,
+  width,
   context,
+  files,
+  terminal,
   edits,
   todos,
   checkpoints,
@@ -322,6 +331,7 @@ export function CodePanel({
 
   const tabs: { id: CodePanelTab; label: string; icon: ReactNode; badge?: ReactNode }[] = [
     { id: "context", label: t("code.panel.context"), icon: <Info /> },
+    { id: "files", label: t("code.panel.files"), icon: <FolderTree /> },
     {
       id: "diff",
       label: t("code.panel.diff"),
@@ -334,6 +344,7 @@ export function CodePanel({
           </span>
         ) : undefined,
     },
+    { id: "terminal", label: t("code.panel.terminal"), icon: <SquareTerminal /> },
     {
       id: "todos",
       label: t("code.panel.todos"),
@@ -361,7 +372,8 @@ export function CodePanel({
   return (
     <aside
       aria-label={t("code.panel.title")}
-      className="cf-enter flex w-80 shrink-0 flex-col overflow-hidden border-l border-border bg-surface/60 text-[0.78rem]"
+      style={{ width: width ?? 320 }}
+      className="cf-enter flex shrink-0 flex-col overflow-hidden border-l border-border bg-surface/60 text-[0.78rem]"
       data-code-panel={tab}
     >
       <div className="flex items-center gap-1 border-b border-border px-2 py-2">
@@ -371,18 +383,19 @@ export function CodePanel({
               key={entry.id}
               type="button"
               role="tab"
+              aria-label={entry.label}
+              title={entry.label}
               aria-selected={tab === entry.id}
               data-tip={entry.label}
               onClick={() => onTab(entry.id)}
               className={cn(
-                "cf-press flex min-w-0 items-center gap-1 rounded-[var(--radius)] px-1.5 py-1.5 text-[0.72rem] transition-colors [&_svg]:size-3.5",
+                "cf-press flex shrink-0 items-center gap-1 rounded-[var(--radius)] px-1.5 py-1.5 text-[0.72rem] transition-colors [&_svg]:size-3.5",
                 tab === entry.id
                   ? "bg-surface-2 text-fg"
                   : "text-muted hover:bg-hover hover:text-fg",
               )}
             >
               {entry.icon}
-              <span className="truncate whitespace-nowrap">{entry.label}</span>
               {entry.badge}
             </button>
           ))}
@@ -393,7 +406,9 @@ export function CodePanel({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         {tab === "context" ? context : null}
+        {tab === "files" ? files : null}
         {tab === "diff" ? <DiffView edits={edits} /> : null}
+        {tab === "terminal" ? terminal : null}
         {tab === "todos" ? <TodosView todos={todos} /> : null}
         {tab === "checkpoints" ? (
           <CheckpointsView

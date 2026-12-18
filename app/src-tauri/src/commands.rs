@@ -1443,3 +1443,29 @@ pub async fn agent_set_secret(
             .map_err(|e| CmdError::new("keyring", e.to_string())),
     }
 }
+
+/// Liste un dossier du projet pour le volet Fichiers du mode Code.
+#[tauri::command]
+pub async fn code_list_dir(
+    workspace: String,
+    path: String,
+) -> CmdResult<Vec<crate::code::DirEntryInfo>> {
+    tokio::task::spawn_blocking(move || {
+        let ws = crate::code::resolve_workspace(&workspace)?;
+        crate::code::dir_entries(&ws, &path).map_err(CmdError::invalid)
+    })
+    .await
+    .map_err(|e| CmdError::new("internal", e.to_string()))?
+}
+
+/// Lit un fichier texte du projet (numéroté, 200 Ko max) pour le volet Fichiers.
+#[tauri::command]
+pub async fn code_read_file(workspace: String, path: String) -> CmdResult<String> {
+    tokio::task::spawn_blocking(move || {
+        let ws = crate::code::resolve_workspace(&workspace)?;
+        let limit = serde_json::json!({"path": path, "limit": 800});
+        crate::code::read_file(&ws, &limit).map_err(CmdError::invalid)
+    })
+    .await
+    .map_err(|e| CmdError::new("internal", e.to_string()))?
+}

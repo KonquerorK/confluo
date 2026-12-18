@@ -168,6 +168,8 @@ pub fn run() {
             commands::code_events,
             commands::code_checkpoints,
             commands::code_restore,
+            commands::code_list_dir,
+            commands::code_read_file,
             commands::agents_list,
             commands::agents_save,
             commands::agents_delete,

@@ -347,6 +347,9 @@ function startStream(c: Conv, assistant: MessageNode, prompt: string): void {
       usage,
       model: node.model ?? "",
     });
+    if (c.summary.tags.includes("code")) {
+      emit("code:event", { kind: "finished", conversationId: c.summary.id, reason: "done" });
+    }
   };
   state.timers.set(assistant.id, setTimeout(step, state.delay));
 }
@@ -1168,6 +1171,34 @@ const impl: Impl = {
     return JSON.stringify(d, null, 2);
   },
   agent_set_secret: () => null,
+  code_list_dir: ({ path }) => {
+    const p = (path ?? "").replace(/^\/+|\/+$/g, "");
+    if (p === "") {
+      return [
+        { name: "src", path: "src", isDir: true, size: 0 },
+        { name: "README.md", path: "README.md", isDir: false, size: 42 },
+      ];
+    }
+    if (p === "src") {
+      return [
+        { name: "main.rs", path: "src/main.rs", isDir: false, size: 120 },
+        { name: "lib.ts", path: "src/lib.ts", isDir: false, size: 80 },
+      ];
+    }
+    throw { code: "invalid_request", message: `dossier introuvable : ${p}` };
+  },
+  code_read_file: ({ path }) => {
+    const files: Record<string, string> = {
+      "README.md": "    1  # Projet de démonstration\n    2\n    3  Exemple de dépôt.",
+      "src/main.rs": '    1  fn main() {\n    2      println!("bonjour");\n    3  }',
+      "src/lib.ts": "    1  export const demo = true;",
+    };
+    const content = files[path];
+    if (content === undefined) {
+      throw { code: "invalid_request", message: "fichier binaire : aperçu texte impossible" };
+    }
+    return content;
+  },
   mcp_list_servers: () => [...state.mcp.values()].map((s) => structuredClone(s)),
   mcp_save_server: ({ config }) => {
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(config.name)) {

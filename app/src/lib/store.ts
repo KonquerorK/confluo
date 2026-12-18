@@ -50,6 +50,8 @@ interface UiState {
   streams: Record<string, StreamState>;
   /** Durées de réflexion mémorisées (ms) par message, pour l'affichage. */
   thinkingMs: Record<string, number>;
+  /** Sessions du mode Code en cours d'exécution (indicateur dans la barre latérale). */
+  codeRunning: Record<string, boolean>;
 
   setActiveConversation: (id: string | null) => void;
   setMode: (mode: "chat" | "code") => void;
@@ -66,6 +68,7 @@ interface UiState {
   applyBatch: (batch: Map<string, ContentOp[]>, conversationOf: (id: string) => string | undefined) => void;
   markDone: (messageId: string, done: NonNullable<StreamState["done"]>) => void;
   dropStream: (messageId: string) => void;
+  setCodeRunning: (conversationId: string, running: boolean) => void;
 }
 
 function newStream(conversationId: string): StreamState {
@@ -87,6 +90,7 @@ export const useUi = create<UiState>()((set) => ({
   contextOpen: false,
   streams: {},
   thinkingMs: {},
+  codeRunning: {},
 
   setActiveConversation: (id) =>
     set((s) => ({
@@ -123,6 +127,14 @@ export const useUi = create<UiState>()((set) => ({
   toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
   toggleContext: () => set((s) => ({ contextOpen: !s.contextOpen })),
   setContextOpen: (open) => set({ contextOpen: open }),
+
+  setCodeRunning: (conversationId, running) =>
+    set((s) => {
+      const next = { ...s.codeRunning };
+      if (running) next[conversationId] = true;
+      else delete next[conversationId];
+      return { codeRunning: next };
+    }),
 
   beginStream: (messageId, conversationId) =>
     set((s) =>

@@ -27,10 +27,15 @@ describe("mode Code (backend simulé)", () => {
     }
     useUi.setState({
       activeConversationId: null,
+      chatConversationId: null,
+      codeConversationId: null,
       mode: "chat",
       model: null,
+      chatModel: null,
+      codeModel: null,
       streams: {},
       thinkingMs: {},
+      codeRunning: {},
       settingsOpen: false,
       paletteOpen: false,
       sidebarOpen: true,
@@ -151,7 +156,7 @@ describe("mode Code (backend simulé)", () => {
       kind: "checkpoint",
       conversationId,
       checkpoint: {
-        id: "cp-live",
+        id: "cp-demo-1",
         conversationId,
         createdAt: "2026-12-18T10:00:00Z",
         label: "Avant modification de src/app.ts",
@@ -161,7 +166,7 @@ describe("mode Code (backend simulé)", () => {
     await user.click(screen.getByRole("tab", { name: /Points/ }));
     expect(await screen.findByText("Avant modification de src/app.ts")).toBeInTheDocument();
     const restoreSpy = vi.spyOn(api, "codeRestore").mockResolvedValue({
-      id: "cp-live",
+      id: "cp-demo-1",
       conversationId,
       createdAt: "2026-12-18T10:00:00Z",
       label: "Avant modification de src/app.ts",
@@ -170,7 +175,7 @@ describe("mode Code (backend simulé)", () => {
     await user.click(screen.getByRole("button", { name: "Revenir à ce point" }));
     await user.click(screen.getByRole("button", { name: "Confirmer la restauration" }));
     await waitFor(() =>
-      expect(restoreSpy).toHaveBeenCalledWith(conversationId, "cp-live", "C:\\projets\\demo"),
+      expect(restoreSpy).toHaveBeenCalledWith(conversationId, "cp-demo-1", "C:\\projets\\demo"),
     );
     restoreSpy.mockRestore();
   });
@@ -196,5 +201,41 @@ describe("mode Code (backend simulé)", () => {
     await waitFor(() => expect(detailSpy).toHaveBeenCalled());
     expect(detailSpy.mock.calls[0]![0]).toMatchObject({ agentId: "rovodev", text: "Lance l'agent" });
     detailSpy.mockRestore();
+  });
+
+  it("redimensionne le volet latéral au clavier et mémorise la largeur", { timeout: 60_000 }, async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await user.click(await screen.findByRole("tab", { name: "Code" }));
+    const sep = await screen.findByRole("separator", { name: "Redimensionner le panneau" });
+    const panel = document.querySelector("[data-code-panel]") as HTMLElement;
+    expect(panel.style.width).toBe("320px");
+    sep.focus();
+    await user.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(panel.style.width).toBe("352px");
+    expect(localStorage.getItem("confluo.code.panelWidth")).toBe("352");
+    await user.keyboard("{ArrowRight}");
+    expect(panel.style.width).toBe("336px");
+  });
+
+  it("signale une session en cours dans la barre latérale puis l'efface à la fin", { timeout: 60_000 }, async () => {
+    resetMock({ delay: 120 });
+    const user = userEvent.setup();
+    renderApp();
+    await user.click(await screen.findByRole("tab", { name: "Code" }));
+    const folder = await screen.findByLabelText("Dossier de travail");
+    await user.type(folder, "C:\\projets\\demo");
+    const box = await screen.findByRole("textbox", { name: "Écrivez un message…" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Choisir un modèle" })).toHaveTextContent("llama3.2:3b"), {
+      timeout: 10_000,
+    });
+    await user.type(box, "Session longue{Enter}");
+    expect(
+      await screen.findByRole("status", { name: "Session en cours d'exécution" }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    await waitFor(
+      () => expect(screen.queryByRole("status", { name: "Session en cours d'exécution" })).toBeNull(),
+      { timeout: 20_000 },
+    );
   });
 });

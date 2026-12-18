@@ -256,7 +256,7 @@ const flows = [
     name: "code-contexte-fichiers-et-envoi",
     async run(s) {
       await s.navigate(`${BASE}/`);
-      await s.run(`localStorage.setItem("confluo.code.workspace", "C:\\\\projet"); localStorage.setItem("confluo.code.contextPanel", "1"); localStorage.setItem("confluo.code.contextFiles", "{}"); return true;`);
+      await s.run(`localStorage.setItem("confluo.code.workspace", "C:\\\\projet"); localStorage.setItem("confluo.code.contextPanel", "1"); localStorage.setItem("confluo.code.contextFiles", "{}"); localStorage.removeItem("confluo.code.panelWidth"); return true;`);
       await s.navigate(`${BASE}/?demo`);
       await s.run(`click(byText("button", "Code")); return true;`);
       await s.expectText("feat/v2-lots", "branche Git");
@@ -279,14 +279,26 @@ const flows = [
       await s.run(`click(byAria("Voir le diff (3 ajoutées, 1 retirées)")); return true;`);
       await s.expectText("src/demo.ts", "fichier modifié dans la vue diff");
       await s.expectText("+const demo = true;", "ligne ajoutée du diff");
-      await s.run(`[...document.querySelectorAll('[role="tab"]')].find((e) => e.textContent.includes("Tâches")).click(); return true;`);
+      await s.run(`document.querySelector('[role="tab"][aria-label="Tâches"]').click(); return true;`);
       await s.expectText("Rédiger la réponse", "tâches du plan");
-      await s.run(`[...document.querySelectorAll('[role="tab"]')].find((e) => e.textContent.includes("Points")).click(); return true;`);
+      await s.run(`document.querySelector('[role="tab"][aria-label="Points"]').click(); return true;`);
       await s.expectText("Avant modification de src/demo.ts", "point de contrôle");
       await s.expectText("Revenir à ce point", "bouton de restauration");
+      // Volet redimensionnable au clavier (poignée ARIA).
+      await s.run(`(() => { const sep = document.querySelector('[role="separator"][aria-label="Redimensionner le panneau"]'); sep.focus(); sep.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); return true; })()`);
+      await s.waitFor(`document.querySelector("[data-code-panel]").style.width === "336px"`, "redimensionnement du panneau au clavier");
+      // Volet Fichiers : parcours du dossier et aperçu texte.
+      await s.run(`document.querySelector('[role="tab"][aria-label="Fichiers"]').click(); return true;`);
+      await s.waitFor(`[...document.querySelectorAll("button")].some((b) => b.textContent.includes("README.md"))`, "liste des fichiers du projet");
+      await s.run(`[...document.querySelectorAll("button")].find((b) => b.textContent.includes("README.md")).click(); return true;`);
+      await s.expectText("# Projet de démonstration", "aperçu du fichier README");
+      // Volet Terminal : état vide sans commande exécutée.
+      await s.run(`document.querySelector('[role="tab"][aria-label="Terminal"]').click(); return true;`);
+      await s.expectText("Aucune commande exécutée dans cette session.", "terminal vide");
       return [
         "contexte + fichiers inclus/introuvable + modes Plan/Manuel + envoi agent OK",
         "panneau: diff +3 −1, tâches 1/2, point de contrôle restaurable OK",
+        "panneau: redimensionnement clavier, volet Fichiers (README) et Terminal OK",
       ];
     },
   },

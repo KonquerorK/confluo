@@ -32,11 +32,14 @@ import { Dialog, DialogContent, Menu, MenuContent, MenuItem, MenuSeparator, Menu
 function Item({
   c,
   active,
+  running = false,
   onSelect,
   onDelete,
 }: {
   c: ConversationSummary;
   active: boolean;
+  /** Session du mode Code en cours d'exécution (tour d'agent en parallèle). */
+  running?: boolean;
   onSelect: () => void;
   onDelete: () => void;
 }) {
@@ -93,8 +96,21 @@ function Item({
           aria-label={t("sidebar.rename")}
         />
       ) : (
-        <button type="button" onClick={onSelect} className="min-w-0 flex-1 truncate px-2.5 text-left" title={c.title}>
-          {c.title}
+        <button
+          type="button"
+          onClick={onSelect}
+          className="flex min-w-0 flex-1 items-center gap-1.5 px-2.5 text-left"
+          title={c.title}
+        >
+          {running ? (
+            <span
+              role="status"
+              aria-label={t("code.running")}
+              title={t("code.running")}
+              className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent"
+            />
+          ) : null}
+          <span className="truncate">{c.title}</span>
         </button>
       )}
       {editing ? null : (
@@ -146,6 +162,7 @@ export function Sidebar() {
   const openSettings = useUi((s) => s.openSettings);
   const mode = useUi((s) => s.mode);
   const setMode = useUi((s) => s.setMode);
+  const codeRunning = useUi((s) => s.codeRunning);
   const server = useServerStatus();
   const [toDelete, setToDelete] = useState<ConversationSummary | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -178,6 +195,7 @@ export function Sidebar() {
             key={c.id}
             c={c}
             active={c.id === active}
+            running={Boolean(codeRunning[c.id])}
             onSelect={() => setActive(c.id)}
             onDelete={() => setToDelete(c)}
           />

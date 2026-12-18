@@ -35,7 +35,9 @@ import { activePath } from "@/lib/tree";
 import { cleanWindowsPath, cn } from "@/lib/utils";
 import { AgentPicker } from "./AgentPicker";
 import { CodeContextPanel } from "./CodeContextPanel";
+import { CodeFilesPanel } from "./CodeFilesPanel";
 import { CodePanel, type CodeEditEntry, type CodePanelTab } from "./CodePanel";
+import { CodeTerminalPanel } from "./CodeTerminalPanel";
 import { CodeTranscript } from "./CodeTranscript";
 import { Composer } from "./Composer";
 import { isLocal, pickModel } from "@/lib/modelPick";
@@ -45,6 +47,22 @@ import { Input } from "./ui/input";
 
 const WORKSPACE_KEY = "confluo.code.workspace";
 const PANEL_KEY = "confluo.code.contextPanel";
+const PANEL_WIDTH_KEY = "confluo.code.panelWidth";
+const PANEL_MIN = 240;
+const PANEL_MAX = 640;
+
+function clampPanel(w: number): number {
+  return Math.min(PANEL_MAX, Math.max(PANEL_MIN, Math.round(w)));
+}
+
+function loadPanelWidth(): number {
+  try {
+    const n = Number(localStorage.getItem(PANEL_WIDTH_KEY));
+    return Number.isFinite(n) && n >= PANEL_MIN ? clampPanel(n) : 320;
+  } catch {
+    return 320;
+  }
+}
 const APPROVAL_KEY = "confluo.code.approvalLevel";
 const FILES_KEY = "confluo.code.contextFiles";
 const AGENT_KEY = "confluo.code.agent";
@@ -213,6 +231,8 @@ export function CodeView() {
   const [queuedByConv, setQueuedByConv] = useState<Record<string, string[]>>({});
   /** Panneau latéral à onglets : onglet actif (Contexte par défaut). */
   const [panelTab, setPanelTab] = useState<CodePanelTab>("context");
+  const [panelWidth, setPanelWidth] = useState(loadPanelWidth);
+  const setCodeRunning = useUi((s) => s.setCodeRunning);
   /** Éditions, tâches et points de contrôle reçus en direct (`code:event`). */
   const [liveEdits, setLiveEdits] = useState<(CodeEditEntry & { conversationId: string })[]>([]);
   const [liveTodos, setLiveTodos] = useState<Record<string, TodoItem[]>>({});
@@ -250,6 +270,41 @@ export function CodeView() {
       /* stockage indisponible */
     }
   }, [panelOpen]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PANEL_WIDTH_KEY, String(panelWidth));
+    } catch {
+      /* stockage indisponible */
+    }
+  }, [panelWidth]);
+
+  // Redimensionnement du volet latéral (poignée à la souris ou au clavier).
+  const startResize = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startW = panelWidth;
+      const move = (ev: PointerEvent) => setPanelWidth(clampPanel(startW - (ev.clientX - startX)));
+      const up = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+    },
+    [panelWidth],
+  );
+
+  const resizeByKey = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      setPanelWidth((w) => clampPanel(w + 16));
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      setPanelWidth((w) => clampPanel(w - 16));
+    }
+  }, []);
 
   useEffect(() => {
     try {
@@ -350,6 +405,7 @@ export function CodeView() {
         );
         void qc.invalidateQueries({ queryKey: ["code-checkpoints", e.conversationId] });
       } else if (e.kind === "finished") {
+        setCodeRunning(e.conversationId, false);
         void qc.invalidateQueries({ queryKey: ["code-events", e.conversationId] });
         void qc.invalidateQueries({ queryKey: ["code-checkpoints", e.conversationId] });
         void qc.invalidateQueries({ queryKey: keys.conversation(e.conversationId) });
@@ -360,7 +416,7 @@ export function CodeView() {
       alive = false;
       for (const off of offs) off();
     };
-  }, [qc]);
+  }, [qc, setCodeRunning]);
 
   const privacy = settings.data?.privacyMode ?? false;
   const modelList = useMemo(() => models.data ?? [], [models.data]);
@@ -581,7 +637,6 @@ export function CodeView() {
         const c = await api.createConversation(model);
         id = c.id;
         setActive(id);
-        await qc.invalidateQueries({ queryKey: keys.allConversations });
       }
       const parent = path.at(-1)?.id ?? null;
       const res = await api.codeSend({
@@ -600,6 +655,7 @@ export function CodeView() {
             ? { ...d, messages: [...d.messages, res.userMessage!], activeLeafId: res.userMessage!.id }
             : d,
         );
+        setCodeRunning(id, true);
       }
       void qc.invalidateQueries({ queryKey: keys.conversation(id) });
       void qc.invalidateQueries({ queryKey: keys.allConversations });
@@ -754,10 +810,27 @@ export function CodeView() {
         ) : null}
         </div>
         {panelOpen ? (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={t("code.panel.resize")}
+            aria-valuenow={panelWidth}
+            aria-valuemin={PANEL_MIN}
+            aria-valuemax={PANEL_MAX}
+            tabIndex={0}
+            onPointerDown={startResize}
+            onKeyDown={resizeByKey}
+            className="w-1.5 shrink-0 cursor-col-resize touch-none bg-transparent transition-colors duration-200 hover:bg-accent/40 focus-visible:bg-accent/60 focus-visible:outline-none"
+          />
+        ) : null}
+        {panelOpen ? (
           <CodePanel
             tab={panelTab}
             onTab={setPanelTab}
             onClose={() => setPanelOpen(false)}
+            width={panelWidth}
+            files={<CodeFilesPanel workspace={workspace} />}
+            terminal={<CodeTerminalPanel nodes={nodes} />}
             edits={allEdits}
             todos={todos}
             checkpoints={checkpoints}

@@ -519,6 +519,15 @@ export interface ServerStatus {
 
 // ---------- Commandes : nom → [arguments, résultat] ----------
 
+/** Entrée du volet Fichiers du mode Code. */
+export interface CodeFileEntry {
+  name: string;
+  /** Chemin relatif au dossier de travail (séparateur `/`). */
+  path: string;
+  isDir: boolean;
+  size: number;
+}
+
 /** Famille de fournisseur d'agent du mode Code : ACP stdio ou enveloppe CLI. */
 export type AgentKind = "acp" | "cli";
 export type CliOutput = "text" | "ndjson";
@@ -682,6 +691,10 @@ export interface Commands {
   ];
   /** Contexte du mode Code : dossier, Git, instructions, fichiers, MCP. */
   code_context: [{ workspace: string; files: string[] }, CodeContextInfo];
+  /** Liste un dossier du projet (volet Fichiers du mode Code). */
+  code_list_dir: [{ workspace: string; path: string }, CodeFileEntry[]];
+  /** Lit un fichier texte du projet (numéroté, 200 Ko max). */
+  code_read_file: [{ workspace: string; path: string }, string];
   /** Fournisseurs d'agents du mode Code (ACP / CLI). */
   agents_list: [Record<string, never>, AgentView[]];
   agents_save: [{ definition: AgentDefinition }, AgentDefinition];
