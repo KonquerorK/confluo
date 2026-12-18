@@ -80,6 +80,7 @@ export const fr = {
     maxHint: "Budget de réflexion maximal, plus lent.",
   },
   message: {
+    download: "Télécharger le message",
     thinking: "Réflexion en cours…",
     thought: "Réflexion",
     thoughtFor: "Réflexion · {{duration}}",
@@ -117,6 +118,7 @@ export const fr = {
   },
   hubs: {
     title: "Télécharger un modèle (Hugging Face, ModelScope)",
+    search: "Rechercher sur {{source}}",
     intro: "Cherchez un dépôt GGUF, choisissez la quantification puis téléchargez-le directement. Le fichier arrive dans le dossier de données de Confluo, avec taille, progression, pause et reprise ; il est ensuite importé dans les modèles locaux.",
     source: "Source du hub",
     sourceHf: "Hugging Face",

@@ -82,6 +82,7 @@ export const en: Dict = {
     maxHint: "Maximum thinking budget, slower.",
   },
   message: {
+    download: "Download message",
     thinking: "Thinking…",
     thought: "Reasoning",
     thoughtFor: "Reasoning · {{duration}}",
@@ -119,6 +120,7 @@ export const en: Dict = {
   },
   hubs: {
     title: "Download a model (Hugging Face, ModelScope)",
+    search: "Search on {{source}}",
     intro: "Search a GGUF repo, pick a quantization and download it directly. The file lands in Confluo's data folder with size, progress, pause and resume; it is then imported into local models.",
     source: "Hub source",
     sourceHf: "Hugging Face",
