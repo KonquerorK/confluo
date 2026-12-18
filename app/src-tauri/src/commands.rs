@@ -461,17 +461,34 @@ pub async fn code_send(
     workspace: String,
     context_files: Option<Vec<String>>,
     approval_level: Option<String>,
+    agent_id: Option<String>,
 ) -> CmdResult<CodeSendResult> {
     let text = text.trim();
     if text.is_empty() {
         return Err(CmdError::invalid("message vide"));
     }
-    if model.trim().is_empty() {
+    let agent = agent_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|id| {
+            state
+                .agents
+                .get(id)
+                .ok_or_else(|| CmdError::invalid(format!("agent introuvable : {id}")))
+        })
+        .transpose()?;
+    if agent.is_none() && model.trim().is_empty() {
         return Err(CmdError::invalid("aucun modèle sélectionné"));
     }
     // Tour déjà en cours : le texte devient une correction en file
     // (file d'orientation) au lieu d'interrompre l'action en cours.
     if state.code.is_running(&conversation_id) {
+        if agent.is_some() {
+            return Err(CmdError::invalid(
+                "un tour d'agent est déjà en cours pour cette session",
+            ));
+        }
         state
             .code
             .queue_orientation(&conversation_id, text.to_string());
@@ -490,6 +507,20 @@ pub async fn code_send(
     let ws = tokio::task::spawn_blocking(move || crate::code::resolve_workspace(&workspace))
         .await
         .map_err(|e| CmdError::new("internal", e.to_string()))??;
+    if let Some(def) = agent {
+        return code_send_agent(
+            app,
+            state,
+            def,
+            conversation_id,
+            parent_id,
+            text.to_string(),
+            model,
+            ws,
+            approval_level,
+        )
+        .await;
+    }
     // Modèle local GGUF : démarre llama-server avant la boucle d'agent.
     state.ensure_local_model(&model).await?;
     let conv = state.store.get_conversation(&conversation_id).await?;
@@ -1238,4 +1269,177 @@ pub async fn hub_download_cancel(app: AppHandle, state: S<'_>, id: String) -> Cm
 pub async fn hub_download_remove(state: S<'_>, id: String) -> CmdResult<()> {
     state.downloads.remove(&id);
     Ok(())
+}
+
+// ---------- Fournisseurs d'agents du mode Code (ACP / CLI) ----------
+
+/// Démarre un tour d'agent externe (ACP ou enveloppe CLI) pour une
+/// conversation du mode Code.
+#[allow(clippy::too_many_arguments)]
+async fn code_send_agent(
+    app: AppHandle,
+    state: S<'_>,
+    def: crate::agents::AgentDefinition,
+    conversation_id: String,
+    parent_id: Option<String>,
+    text: String,
+    model: String,
+    ws: std::path::PathBuf,
+    approval_level: Option<String>,
+) -> CmdResult<CodeSendResult> {
+    let conv = state.store.get_conversation(&conversation_id).await?;
+    let first = conv.title == DEFAULT_CONV_TITLE && parent_id.is_none();
+    let mut tags: Vec<String> = conv
+        .tags
+        .iter()
+        .filter(|t| t.as_str() != "code" && !t.starts_with("ws:") && !t.starts_with("agent:"))
+        .cloned()
+        .collect();
+    tags.push("code".to_string());
+    tags.push(format!("ws:{}", ws.display()));
+    tags.push(format!("agent:{}", def.id));
+    state.store.set_tags(&conversation_id, &tags).await?;
+
+    let user = state
+        .store
+        .insert_message(confluo_store::NewMessage {
+            conversation_id: conversation_id.clone(),
+            parent_id: parent_id.clone(),
+            role: confluo_core::Role::User,
+            content: vec![confluo_core::ContentBlock::text(text.clone())],
+            model: None,
+            status: confluo_store::MessageStatus::Complete,
+        })
+        .await?;
+    if first {
+        let title = crate::chat::title_from(&text);
+        if !title.is_empty() {
+            state
+                .store
+                .rename_conversation(&conversation_id, &title)
+                .await?;
+            let _ = app.emit(
+                "chat:title",
+                TitleEvent {
+                    conversation_id: conversation_id.clone(),
+                    title,
+                },
+            );
+        }
+    }
+    let cancel = state.code.register_run(&conversation_id);
+    let turn = crate::agents::AgentTurn {
+        store: state.store.clone(),
+        events: events(&app),
+        sink: Arc::new(TauriCodeEvents(app.clone())),
+        runtime: state.code.clone(),
+        approvals: Arc::new(TauriApprovals(app.clone())),
+        agents: state.agents.clone(),
+        secrets: state.secrets.clone(),
+        definition: def,
+        conversation_id: conversation_id.clone(),
+        workspace: ws,
+        model: (!model.trim().is_empty()).then(|| model.trim().to_string()),
+        parent_id: user.id.clone(),
+        text,
+        approval_level: crate::code::ApprovalLevel::parse(approval_level.as_deref()),
+        cancel,
+    };
+    let st = Arc::clone(&state);
+    let cid = conversation_id.clone();
+    tauri::async_runtime::spawn(async move {
+        turn.run().await;
+        st.code.finish_run(&cid);
+    });
+    Ok(CodeSendResult {
+        user_message: Some(user),
+        queued: false,
+    })
+}
+
+/// Liste les agents configurés (définition + présence de la commande).
+#[tauri::command]
+pub async fn agents_list(state: S<'_>) -> CmdResult<Vec<crate::agents::AgentView>> {
+    Ok(state.agents.list())
+}
+
+/// Enregistre (ou met à jour) un agent après validation.
+#[tauri::command]
+pub async fn agents_save(
+    state: S<'_>,
+    definition: crate::agents::AgentDefinition,
+) -> CmdResult<crate::agents::AgentDefinition> {
+    state.agents.save(definition)
+}
+
+/// Supprime un agent et ferme ses sessions ACP actives.
+#[tauri::command]
+pub async fn agents_delete(state: S<'_>, id: String) -> CmdResult<()> {
+    state.agents.delete(&id).await
+}
+
+/// Teste une définition (non enregistrée ou enregistrée) : commande,
+/// authentification et poignée de main ACP.
+#[tauri::command]
+pub async fn agents_test(
+    state: S<'_>,
+    definition: crate::agents::AgentDefinition,
+) -> CmdResult<crate::agents::AgentTestResult> {
+    Ok(crate::agents::test_agent(&definition, state.secrets.as_ref()).await)
+}
+
+/// Importe une définition depuis un JSON et l'enregistre.
+#[tauri::command]
+pub async fn agents_import(
+    state: S<'_>,
+    json: String,
+) -> CmdResult<crate::agents::AgentDefinition> {
+    state.agents.import(&json)
+}
+
+/// Exporte une définition en JSON (sans secret).
+#[tauri::command]
+pub async fn agents_export(state: S<'_>, id: String) -> CmdResult<String> {
+    state.agents.export(&id)
+}
+
+/// Enregistre (ou supprime si vide) un secret d'agent référencé `secret:<nom>`
+/// dans ses variables d'environnement. Stocké dans le trousseau du système.
+#[tauri::command]
+pub async fn agent_set_secret(
+    state: S<'_>,
+    agent_id: String,
+    name: String,
+    value: Option<String>,
+) -> CmdResult<()> {
+    if state.agents.get(&agent_id).is_none() {
+        return Err(CmdError::new("not_found", "agent introuvable"));
+    }
+    let name = name.trim();
+    let ok = !name.is_empty()
+        && name.len() <= 32
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !ok {
+        return Err(CmdError::invalid(
+            "nom de secret invalide (lettres, chiffres, - et _ uniquement)",
+        ));
+    }
+    let account = crate::agents::agent_account(&agent_id, name);
+    match value
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+    {
+        Some(secret) => state
+            .secrets
+            .set(&account, &secret)
+            .await
+            .map_err(|e| CmdError::new("keyring", e.to_string())),
+        None => state
+            .secrets
+            .delete(&account)
+            .await
+            .map_err(|e| CmdError::new("keyring", e.to_string())),
+    }
 }

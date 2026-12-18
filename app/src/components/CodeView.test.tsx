@@ -174,4 +174,27 @@ describe("mode Code (backend simulé)", () => {
     );
     restoreSpy.mockRestore();
   });
+
+  it("choisit un fournisseur d'agent (ACP) comme moteur du mode Code", { timeout: 60_000 }, async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await user.click(await screen.findByRole("tab", { name: "Code" }));
+    const folder = await screen.findByLabelText("Dossier de travail");
+    await user.type(folder, "C:\\projets\\demo");
+    // Le sélecteur de moteur propose les agents configurés.
+    const picker = await screen.findByRole("button", { name: "Choisir le moteur (agent ou modèle)" });
+    await user.click(picker);
+    await user.click(await screen.findByRole("option", { name: /Rovo Dev \(démo\)/ }));
+    expect(await screen.findByText("Agent · Rovo Dev (démo)")).toBeInTheDocument();
+    // Le sélecteur de modèle est remplacé par la pastille d'agent.
+    expect(screen.queryByRole("button", { name: "Choisir un modèle" })).toBeNull();
+
+    // Envoi : l'identifiant de l'agent est transmis au backend.
+    const detailSpy = vi.spyOn(api, "codeSend").mockResolvedValue({ userMessage: null, queued: false });
+    const box = await screen.findByRole("textbox", { name: "Écrivez un message…" });
+    await user.type(box, "Lance l'agent{Enter}");
+    await waitFor(() => expect(detailSpy).toHaveBeenCalled());
+    expect(detailSpy.mock.calls[0]![0]).toMatchObject({ agentId: "rovodev", text: "Lance l'agent" });
+    detailSpy.mockRestore();
+  });
 });

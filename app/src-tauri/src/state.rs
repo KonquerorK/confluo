@@ -205,6 +205,8 @@ pub struct AppState {
     pub downloads: crate::downloads::DownloadManager,
     /// Mode Code : exécutions d'agent et approbations en attente.
     pub code: Arc<crate::code::CodeRuntime>,
+    /// Fournisseurs d'agents externes (ACP / CLI) du mode Code.
+    pub agents: Arc<crate::agents::AgentManager>,
     /// Serveurs MCP configurés et connectés.
     pub mcp: Arc<crate::mcp::McpManager>,
     /// Modèles locaux GGUF et moteur llama-server.
@@ -239,6 +241,7 @@ impl AppState {
             pulls: Mutex::new(HashMap::new()),
             downloads: crate::downloads::DownloadManager::new(),
             code: Arc::new(crate::code::CodeRuntime::new()),
+            agents: Arc::new(crate::agents::AgentManager::load(data_dir)),
             mcp,
             local,
         })
@@ -789,6 +792,7 @@ impl AppState {
                 t.cancel();
             }
         }
+        self.agents.shutdown().await;
         self.mcp.shutdown().await;
         self.local.stop().await;
         if let Some(h) = self.server.lock().await.handle.take() {

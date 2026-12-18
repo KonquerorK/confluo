@@ -2,11 +2,11 @@
 
 Audit réalisé sans modifier le comportement attendu, sur le **backend simulé** (mode `?demo`, identique au contrat IPC) avec Edge headless piloté en CDP :
 
-- `app/scripts/ui-audit.mjs` — 25 vues (chat, mode Code + panneau Contexte, panneau à onglets Diff / Tâches / Points de contrôle en sombre et clair, 9 onglets Réglages dont Diagnostics, thèmes sombre/clair, palettes minuit/sable) : contenus attendus, absence de curseur, débordement horizontal, **contrastes WCAG calculés sur le DOM rendu** (1 858 textes échantillonnés), erreurs console, captures dans `docs/audit/after/`.
-- `app/scripts/ui-flows.mjs` — 8 parcours réels de bout en bout (clics, saisies, streaming, progression, test de fournisseur).
-- Tests : Rust workspace (176 tests dont 85 desktop, 3 ignorés), Vitest (129 tests / 31 fichiers), `cargo fmt --check`, `cargo clippy -D warnings`, `tsc --noEmit`, `eslint`, `vite build`.
+- `app/scripts/ui-audit.mjs` — 27 vues (chat, mode Code + panneau Contexte, panneau à onglets Diff / Tâches / Points de contrôle en sombre et clair, section Agents (ACP / CLI) en sombre et clair, 9 onglets Réglages dont Diagnostics, thèmes sombre/clair, palettes minuit/sable) : contenus attendus, absence de curseur, débordement horizontal, **contrastes WCAG calculés sur le DOM rendu** (2 285 textes échantillonnés), erreurs console, captures dans `docs/audit/after/`.
+- `app/scripts/ui-flows.mjs` — 9 parcours réels de bout en bout (clics, saisies, streaming, progression, test de fournisseur, agents ACP/CLI).
+- Tests : Rust workspace (184 tests dont 93 desktop, 3 ignorés), Vitest (134 tests / 33 fichiers), `cargo fmt --check`, `cargo clippy -D warnings`, `tsc --noEmit`, `eslint`, `vite build`, `cargo build --workspace`.
 
-Résultat de la dernière passe : **25/25 vues OK**, **8/8 parcours OK**, 0 échec de contraste, 0 débordement, 0 erreur console, 0 `input[type=range]`.
+Résultat de la dernière passe : **27/27 vues OK**, **9/9 parcours OK**, 0 échec de contraste, 0 débordement, 0 erreur console, 0 `input[type=range]`.
 
 | Écran | Contrôle | Attendu | Constaté | Statut |
 |---|---|---|---|---|
@@ -26,6 +26,9 @@ Résultat de la dernière passe : **25/25 vues OK**, **8/8 parcours OK**, 0 éch
 | Mode Code | Recherche locale et web | Lignes `grep`/`glob` (motif, dossier), `web_search` avec requête et sources listées (titre, domaine, extrait) | Tests CodeTranscript, `ddg_html_is_parsed_into_hits` ; réseau réel non testé ici | OK |
 | Mode Code | Corrections sans interrompre | File d'orientation : correction affichée en attente, insérée au tour suivant sans arrêter l'action | Tests Rust `correction_queued_during_run_is_inserted_without_stopping`, test CodeView, parcours | OK |
 | Mode Code | Refus motivé d'un outil | Refuser avec motif transmis au modèle et affiché dans la conversation | Test Rust `deny_with_message_is_given_to_the_model`, test CodeView | OK |
+| Agents | Liste et test (ACP / CLI) | Cartes avec type, état installé/introuvable, commande, connexion requise ; bouton Tester (commande + authentification + poignée de main ACP, détails et sortie brute) | Parcours `agents-acp-cli-et-moteur-code` + tests Rust (faux agent ACP Node) et Vitest | OK |
+| Agents | Assistant d'ajout | Modèles Rovo Dev / ACP / CLI, champs validés (identifiant, commande sans opérateur shell, arguments, variables, auth), import JSON, export sans secret, secrets dans le trousseau (`secret:<nom>`) | Tests Rust `validation`, `save_export_import`, `cli_wrapper_resolves_secret_env`, test AgentProviders | OK |
+| Agents | Moteur du mode Code | Sélecteur de moteur (agent ou modèle), tag `agent:<id>` par session, réponse streamée, outils et diffs dans le transcript, permissions selon le mode | Faux agent ACP : texte, réflexion, outil + diff + plan, permission acceptée/refusée (Plan), annulation ; parcours navigateur OK ; agent réel (acli/Rovo Dev) non testé sur la machine | OK |
 | Mode Code | Modes de permission | Manuel / Accepter les modifs / Plan / Auto / Bypass ; Plan refuse écriture/commandes ; Auto demande pour commandes dangereuses ; Bypass confirmé | `policy_for` + `is_dangerous_command` (tests Rust), UI + confirmation Bypass (Vitest), parcours `code-contexte` | OK |
 | Modèles | Hubs Hugging Face / ModelScope | Recherche, dépôts, GGUF (parties regroupées), téléchargement avec taille, pause/reprise/annulation, import, charger | Parcours `hub-telechargement-pause-charger` OK (réseau réel non testé) | OK |
 | Modèles | Ollama | Liste des installés (taille, famille, quantization), pull avec pause/reprise | Vue `models` auditée ; requêtes réelles non testées ici | Partiel |
@@ -51,4 +54,5 @@ Résultat de la dernière passe : **25/25 vues OK**, **8/8 parcours OK**, 0 éch
 
 - Passe interactive dans l'app Tauri réelle : boîtes de dialogue natives, FontFace dans WebView2, TTS SAPI, vrais téléchargements GGUF/Whisper (réseau shell bloqué dans l'environnement d'audit).
 - Références visuelles `docs/reference/claude-desktop/` désormais fournies (7 captures + `demo.mp4`) ; comparaison image à image pas encore menée sur tous les écrans.
-- Refonte profonde décrite par `hub-code-mode` : faits = transcript, approbations, contexte, panneau à onglets (diff, tâches, points de contrôle), outils d'exploration/édition/recherche web, file d'orientation, refus motivé. **Restent à faire** : sessions parallèles visibles dans l'interface (le backend tourne déjà deux sessions en parallèle), volets déplaçables (terminal intégré xterm.js, éditeur, aperçu), commentaires de diff en ligne, agents ACP (Rovo Dev) comme fournisseur d'agent en mode Code.
+- Refonte profonde décrite par `hub-code-mode` : faits = transcript, approbations, contexte, panneau à onglets (diff, tâches, points de contrôle), outils d'exploration/édition/recherche web, file d'orientation, refus motivé, fournisseurs d'agents ACP / CLI (Rovo Dev, enveloppe de commande). **Restent à faire** : sessions parallèles visibles dans l'interface (le backend tourne déjà deux sessions en parallèle), volets déplaçables (terminal intégré xterm.js, éditeur, aperçu), commentaires de diff en ligne.
+- Agents externes réels : le client ACP et l'enveloppe CLI sont testés contre un faux agent ACP (Node) et des commandes Node ; `acli` (Rovo Dev) n'est pas installé sur la machine de dev, donc la connexion réelle à Rovo Dev reste à vérifier chez l'utilisateur.

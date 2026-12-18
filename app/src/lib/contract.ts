@@ -519,6 +519,47 @@ export interface ServerStatus {
 
 // ---------- Commandes : nom → [arguments, résultat] ----------
 
+/** Famille de fournisseur d'agent du mode Code : ACP stdio ou enveloppe CLI. */
+export type AgentKind = "acp" | "cli";
+export type CliOutput = "text" | "ndjson";
+
+export interface AgentAuth {
+  /** Commande de vérification (code de sortie 0 = connecté). */
+  check: string[];
+  /** Commande de connexion à lancer par l'utilisateur. */
+  login: string[];
+}
+
+export interface AgentDefinition {
+  id: string;
+  kind: AgentKind;
+  label: string;
+  description: string;
+  command: string;
+  args: string[];
+  /** Valeurs `secret:<nom>` résolues dans le trousseau au lancement. */
+  env: Record<string, string>;
+  auth?: AgentAuth | null;
+  output: CliOutput;
+  timeoutSecs?: number | null;
+}
+
+/** Définition + présence de la commande sur le PC. */
+export interface AgentView extends AgentDefinition {
+  installed: boolean;
+  loginCommand?: string | null;
+}
+
+export interface AgentTestResult {
+  ok: boolean;
+  summary: string;
+  details: string[];
+  raw?: string | null;
+  protocolVersion?: number | null;
+  authMethods: string[];
+  installed: boolean;
+}
+
 export interface Commands {
   list_models: [Record<string, never>, ModelEntry[]];
   list_providers: [Record<string, never>, ProviderEntry[]];
@@ -615,6 +656,8 @@ export interface Commands {
       /** Fichiers relatifs au dossier inclus dans le prompt système. */
       contextFiles?: string[];
       approvalLevel?: ApprovalLevel;
+      /** Fournisseur d'agent (ACP ou CLI) ; prioritaire sur `model` s'il est fourni. */
+      agentId?: string | null;
     },
     {
       /** `null` quand la correction a été mise en file (tour déjà en cours). */
@@ -639,6 +682,14 @@ export interface Commands {
   ];
   /** Contexte du mode Code : dossier, Git, instructions, fichiers, MCP. */
   code_context: [{ workspace: string; files: string[] }, CodeContextInfo];
+  /** Fournisseurs d'agents du mode Code (ACP / CLI). */
+  agents_list: [Record<string, never>, AgentView[]];
+  agents_save: [{ definition: AgentDefinition }, AgentDefinition];
+  agents_delete: [{ id: string }, null];
+  agents_test: [{ definition: AgentDefinition }, AgentTestResult];
+  agents_import: [{ json: string }, AgentDefinition];
+  agents_export: [{ id: string }, string];
+  agent_set_secret: [{ agentId: string; name: string; value?: string | null }, null];
   /** Serveurs MCP configurés (état de connexion et outils). */
   mcp_list_servers: [Record<string, never>, McpServerView[]];
   mcp_save_server: [{ config: McpServerConfig }, McpServerView[]];

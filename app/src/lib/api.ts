@@ -127,6 +127,16 @@ export const api = {
     call("code_restore", { conversationId, checkpointId, workspace }),
   codeContext: (workspace: string, files: string[]) =>
     call("code_context", { workspace, files }),
+  agentsList: () => call("agents_list", none),
+  agentsSave: (definition: Args<"agents_save">["definition"]) =>
+    call("agents_save", { definition }),
+  agentsDelete: (id: string) => call("agents_delete", { id }),
+  agentsTest: (definition: Args<"agents_test">["definition"]) =>
+    call("agents_test", { definition }),
+  agentsImport: (json: string) => call("agents_import", { json }),
+  agentsExport: (id: string) => call("agents_export", { id }),
+  agentSetSecret: (agentId: string, name: string, value: string | null) =>
+    call("agent_set_secret", { agentId, name, value }),
   mcpListServers: () => call("mcp_list_servers", none),
   mcpSaveServer: (config: Args<"mcp_save_server">["config"]) => call("mcp_save_server", { config }),
   mcpDeleteServer: (name: string) => call("mcp_delete_server", { name }),

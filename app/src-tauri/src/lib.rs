@@ -1,6 +1,8 @@
 //! Application desktop Confluo (Tauri 2) : fenêtre, barre système, instance
 //! unique, serveur local intégré et commandes IPC.
 
+pub mod acp;
+pub mod agents;
 pub mod catalogs;
 pub mod chat;
 pub mod checkpoints;
@@ -166,6 +168,13 @@ pub fn run() {
             commands::code_events,
             commands::code_checkpoints,
             commands::code_restore,
+            commands::agents_list,
+            commands::agents_save,
+            commands::agents_delete,
+            commands::agents_test,
+            commands::agents_import,
+            commands::agents_export,
+            commands::agent_set_secret,
             commands::mcp_list_servers,
             commands::mcp_save_server,
             commands::mcp_delete_server,

@@ -56,7 +56,7 @@ pub trait ApprovalSink: Send + Sync + 'static {
 }
 
 /// Décision d'approbation accompagnée du motif de refus éventuel.
-type ApprovalReply = (ApprovalDecision, Option<String>);
+pub type ApprovalReply = (ApprovalDecision, Option<String>);
 
 struct Pending {
     conversation_id: String,
@@ -80,7 +80,7 @@ impl ApprovalBroker {
         self.always.lock().map(|s| s.contains(key)).unwrap_or(false)
     }
 
-    fn request(
+    pub fn request(
         &self,
         conversation_id: &str,
         key: &str,

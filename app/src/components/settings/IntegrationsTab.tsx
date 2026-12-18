@@ -44,6 +44,7 @@ import { useModels, useServerStatus } from "@/lib/queries";
 import { cn, copyText } from "@/lib/utils";
 import { Button } from "../ui/button";
 import { Field, Input } from "../ui/input";
+import { AgentProviders } from "./AgentProviders";
 
 const INTEGRATIONS_KEY = ["integrations"] as const;
 const ROVO_KEY = ["rovodev-status"] as const;
@@ -732,6 +733,8 @@ export function IntegrationsTab() {
           />
         ))}
       </div>
+
+      <AgentProviders />
     </div>
   );
 }

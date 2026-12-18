@@ -291,6 +291,48 @@ const flows = [
     },
   },
   {
+    name: "agents-acp-cli-et-moteur-code",
+    async run(s) {
+      await s.navigate(`${BASE}/?demo&settings=integrations`);
+      await s.expectText("Agents (ACP / CLI)", "section des agents");
+      await s.expectText("Rovo Dev (démo)", "agent ACP simulé listé");
+      // Test de l'agent ACP (commande + poignée de main).
+      await s.run(`(() => {
+        const sec = document.querySelector('[data-agents-section]');
+        const btn = [...sec.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Tester');
+        if (!btn) throw new Error('bouton Tester introuvable');
+        btn.click();
+      })();`);
+      await s.expectText("Connexion ACP réussie.", "test ACP réussi");
+      await s.expectText("Protocole ACP : version 1", "version du protocole");
+      // Assistant d'ajout : modèle CLI puis enregistrement.
+      await s.run(`const sec = document.querySelector('[data-agents-section]'); [...sec.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Ajouter un agent').click(); return true;`);
+      await s.run(`const sec = document.querySelector('[data-agents-section]'); [...sec.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Enveloppe CLI').click(); return true;`);
+      await s.run(`(() => {
+        const sec = document.querySelector('[data-agents-section]');
+        setV(sec.querySelector('[aria-label="Identifiant"]'), 'mon-cli');
+        setV(sec.querySelector('[aria-label="Nom affiché"]'), 'Mon CLI');
+        setV(sec.querySelector('[aria-label="Commande"]'), 'node');
+      })();`);
+      await s.run(`const sec = document.querySelector('[data-agents-section]'); [...sec.querySelectorAll('button')].find((b) => b.textContent.trim() === "Enregistrer l'agent").click(); return true;`);
+      await s.expectText("Mon CLI", "agent CLI enregistré");
+      // Mode Code : l'agent devient le moteur de la session.
+      await s.run(`localStorage.setItem("confluo.code.workspace", "C:\\\\projet"); return true;`);
+      await s.navigate(`${BASE}/?demo`);
+      await s.run(`click(byText("button", "Code")); return true;`);
+      await s.waitFor(`byAria("Choisir le moteur (agent ou modèle)")`, "sélecteur de moteur");
+      await s.run(`byAria("Choisir le moteur (agent ou modèle)").click(); return true;`);
+      await s.waitFor(`[...document.querySelectorAll('[cmdk-item]')].some((e) => e.textContent.includes("Rovo Dev (démo)"))`, "agent dans la liste");
+      await s.run(`[...document.querySelectorAll('[cmdk-item]')].find((e) => e.textContent.includes("Rovo Dev (démo)")).click(); return true;`);
+      await s.expectText("Agent · Rovo Dev (démo)", "pastille agent active");
+      await s.run(`setV(document.querySelector("textarea"), "Analyse le projet"); return true;`);
+      await s.waitFor(`!byAria("Envoyer").disabled`, "envoi actif avec agent");
+      await s.run(`click(byAria("Envoyer")); return true;`);
+      await s.expectText("Réponse simulée à : Analyse le projet", "réponse de l'agent simulé", 20000);
+      return ["liste + test ACP + ajout CLI + sélection agent en mode Code + envoi OK"];
+    },
+  },
+  {
     name: "diagnostics-journal-et-test-provider",
     async run(s) {
       await s.navigate(`${BASE}/?demo&settings=diagnostics`);

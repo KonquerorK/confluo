@@ -340,6 +340,24 @@ async function main() {
   await auditCodePanel("code-diff-light", "/?demo&theme=light", null, ["Diff", "src/demo.ts", "+const demo = true;"]);
   await auditCodePanel("code-points-light", "/?demo&theme=light", "Points", ["Avant modification de src/demo.ts", "Revenir à ce point"]);
   await auditCodePanel("code-taches-dark", "/?demo", "Tâches", ["Rédiger la réponse", "1 sur 2 terminées"]);
+
+  // Section « Agents (ACP / CLI) » en bas de l'onglet Intégrations.
+  const auditAgents = async (name, url) => {
+    const r = await withTab(async (s) => {
+      await s.navigate(BASE + url);
+      await s.eval(`(() => {
+        const scrollables = [...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 20);
+        for (const el of scrollables) el.scrollTop = el.scrollHeight;
+      })()`);
+      await sleep(700);
+      const a = await s.eval(AUDIT_JS);
+      await s.shot(`${OUT}/${name}.png`);
+      return summarize(name, { expect: ["Agents (ACP / CLI)", "Rovo Dev (démo)", "Ajouter un agent"] }, a, [], s.errors.slice(0, 4));
+    });
+    report.push(r);
+  };
+  await auditAgents("agents-dark", "/?demo&settings=integrations");
+  await auditAgents("agents-light", "/?demo&settings=integrations&theme=light");
   console.log(JSON.stringify(report, null, 2));
 }
 

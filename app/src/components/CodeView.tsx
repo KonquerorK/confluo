@@ -33,6 +33,7 @@ import { keys, useConversation, useModels, useSettings } from "@/lib/queries";
 import { useUi, type StreamState } from "@/lib/store";
 import { activePath } from "@/lib/tree";
 import { cleanWindowsPath, cn } from "@/lib/utils";
+import { AgentPicker } from "./AgentPicker";
 import { CodeContextPanel } from "./CodeContextPanel";
 import { CodePanel, type CodeEditEntry, type CodePanelTab } from "./CodePanel";
 import { CodeTranscript } from "./CodeTranscript";
@@ -46,6 +47,20 @@ const WORKSPACE_KEY = "confluo.code.workspace";
 const PANEL_KEY = "confluo.code.contextPanel";
 const APPROVAL_KEY = "confluo.code.approvalLevel";
 const FILES_KEY = "confluo.code.contextFiles";
+const AGENT_KEY = "confluo.code.agent";
+
+function loadAgentId(): string | null {
+  try {
+    return localStorage.getItem(AGENT_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+function agentOf(tags: string[]): string | null {
+  const t = tags.find((x) => x.startsWith("agent:"));
+  return t ? t.slice("agent:".length) : null;
+}
 
 function loadFilesByWorkspace(): Record<string, string[]> {
   try {
@@ -213,6 +228,8 @@ export function CodeView() {
     }
   });
   const [approvalLevel, setApprovalLevel] = useState<ApprovalLevel>(loadApprovalLevel);
+  /** Fournisseur d'agent sélectionné (ACP / CLI) ; `null` = modèle Confluo. */
+  const [agentId, setAgentId] = useState<string | null>(loadAgentId);
   const [filesByWorkspace, setFilesByWorkspace] = useState<Record<string, string[]>>(loadFilesByWorkspace);
   const [atBottom, setAtBottom] = useState(true);
   const scroller = useRef<HTMLDivElement>(null);
@@ -241,6 +258,15 @@ export function CodeView() {
       /* stockage indisponible */
     }
   }, [approvalLevel]);
+
+  useEffect(() => {
+    try {
+      if (agentId) localStorage.setItem(AGENT_KEY, agentId);
+      else localStorage.removeItem(AGENT_KEY);
+    } catch {
+      /* stockage indisponible */
+    }
+  }, [agentId]);
 
   const wsKey = workspace.trim();
   const contextFiles = useMemo(() => filesByWorkspace[wsKey] ?? [], [filesByWorkspace, wsKey]);
@@ -276,6 +302,15 @@ export function CodeView() {
   useEffect(() => {
     const w = conv.data ? workspaceOf(conv.data.conversation.tags) : null;
     if (w) setWorkspace(w);
+  }, [convId, conv.data]);
+
+  // Le tag `agent:<id>` d'une session restaure le moteur qui l'a créée.
+  useEffect(() => {
+    if (!conv.data) return;
+    const tags = conv.data.conversation.tags;
+    const a = agentOf(tags);
+    if (a) setAgentId(a);
+    else if (tags.includes("code")) setAgentId(null);
   }, [convId, conv.data]);
 
   useEffect(() => {
@@ -330,6 +365,9 @@ export function CodeView() {
   const privacy = settings.data?.privacyMode ?? false;
   const modelList = useMemo(() => models.data ?? [], [models.data]);
   const model = pickModel(modelList, [selectedModel, conv.data?.conversation.model], privacy);
+  const agentsQ = useQuery({ queryKey: ["agents"], queryFn: api.agentsList });
+  const agents = useMemo(() => agentsQ.data ?? [], [agentsQ.data]);
+  const agent = useMemo(() => agents.find((a) => a.id === agentId) ?? null, [agents, agentId]);
 
   const path = useMemo(
     () => activePath(conv.data?.messages ?? [], conv.data?.activeLeafId ?? null),
@@ -529,7 +567,7 @@ export function CodeView() {
   }, [activeId, streamingNode]);
 
   const send = async (text: string) => {
-    if (!model) return;
+    if (!model && !agent) return;
     if (!workspace.trim()) {
       setError(t("code.workspaceMissing"));
       return;
@@ -550,10 +588,11 @@ export function CodeView() {
         conversationId: id,
         parentId: parent,
         text,
-        model,
+        model: model ?? "",
         workspace: workspace.trim(),
         contextFiles,
         approvalLevel,
+        agentId: agent?.id ?? null,
       });
       if (res.userMessage) {
         qc.setQueryData<ConversationDetail>(keys.conversation(id), (d) =>
@@ -573,7 +612,18 @@ export function CodeView() {
 
   const modelEntry = modelList.find((m) => m.id === model);
   const picker = (
-    <ModelPicker models={modelList} value={model} onChange={setModel} privacyMode={privacy} />
+    <span className="flex min-w-0 items-center gap-1">
+      {agents.length > 0 ? (
+        <AgentPicker agents={agents} value={agentId} onChange={setAgentId} />
+      ) : null}
+      {agent ? (
+        <span className="truncate rounded-full bg-accent-soft px-2 py-0.5 text-[0.72rem] text-accent-text">
+          {t("code.agent.active", { label: agent.label })}
+        </span>
+      ) : (
+        <ModelPicker models={modelList} value={model} onChange={setModel} privacyMode={privacy} />
+      )}
+    </span>
   );
 
   const project = projectName(workspace);
@@ -722,7 +772,11 @@ export function CodeView() {
                 files={contextFiles}
                 onAddFile={addContextFile}
                 onRemoveFile={removeContextFile}
-                modelLabel={modelEntry?.displayName ?? model ?? ""}
+                modelLabel={
+                  agent
+                    ? t("code.agent.contextLabel", { label: agent.label })
+                    : (modelEntry?.displayName ?? model ?? "")
+                }
                 conversationTokens={usage.used}
                 maxTokens={usage.max}
                 approvalLevel={approvalLevel}
@@ -773,7 +827,7 @@ export function CodeView() {
           onSend={(text) => void send(text)}
           onStop={stop}
           streaming={busy}
-          disabled={!model}
+          disabled={!model && !agent}
           sendOnEnter={settings.data?.sendOnEnter ?? true}
           modelSlot={picker}
           supportsImages={false}

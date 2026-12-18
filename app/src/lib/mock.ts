@@ -4,6 +4,7 @@
  * `chat:done`). Utilisé hors Tauri (dev navigateur) et dans les tests.
  */
 import type {
+  AgentDefinition,
   AppSettings,
   ChatChunk,
   CodeEventRecord,
@@ -78,6 +79,8 @@ interface State {
   hubDownloads: Map<string, HubDownloadView>;
   /** Serveurs MCP simulés. */
   mcp: Map<string, McpServerView>;
+  /** Fournisseurs d'agents simulés (ACP / CLI). */
+  agents: Map<string, AgentDefinition>;
   /** Diagnostic Rovo Dev simulé. */
   rovo: RovoStatus;
   /** Modèles locaux simulés. */
@@ -129,6 +132,23 @@ function freshState(): State {
       "engine:progress": new Set(),
       "hub:progress": new Set(),
     },
+    agents: new Map([
+      [
+        "rovodev",
+        {
+          id: "rovodev",
+          kind: "acp",
+          label: "Rovo Dev (démo)",
+          description: "Agent ACP de démonstration",
+          command: "acli",
+          args: ["rovodev", "acp"],
+          env: {},
+          auth: null,
+          output: "text",
+          timeoutSecs: null,
+        },
+      ],
+    ]),
     seq: 0,
     delay: 18,
     pulls: new Map(),
@@ -920,13 +940,22 @@ const impl: Impl = {
       })),
     };
   },
-  code_send: ({ conversationId, parentId, text, model, workspace }) => {
+  code_send: ({ conversationId, parentId, text, model, workspace, agentId }) => {
     const c = conv(conversationId);
-    assertModel(model);
+    const agent = agentId ? state.agents.get(agentId) : undefined;
+    if (agentId && !agent) throw notFound("agent");
+    if (!agent) assertModel(model);
     if (!text.trim()) throw { code: "invalid", message: "message vide" };
     const first = c.messages.length === 0;
-    const tags = c.summary.tags.filter((t) => t !== "code" && !t.startsWith("ws:"));
-    c.summary.tags = [...tags, "code", `ws:${workspace}`];
+    const tags = c.summary.tags.filter(
+      (t) => t !== "code" && !t.startsWith("ws:") && !t.startsWith("agent:"),
+    );
+    c.summary.tags = [
+      ...tags,
+      "code",
+      `ws:${workspace}`,
+      ...(agent ? [`agent:${agent.id}`] : []),
+    ];
     const user: MessageNode = {
       id: newId("msg"),
       parentId,
@@ -1057,6 +1086,88 @@ const impl: Impl = {
     label: "Point de contrôle restauré",
     files: [{ path: "src/app.ts", existed: true }],
   }),
+  agents_list: () =>
+    [...state.agents.values()].map((d) => ({
+      ...structuredClone(d),
+      installed: ["acli", "node", "python"].includes((d.command.split(/[\\/]/).pop() ?? d.command).toLowerCase()),
+      loginCommand: d.auth?.login?.length ? d.auth.login.join(" ") : null,
+    })),
+  agents_save: ({ definition }) => {
+    const id = definition.id.trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(id)) {
+      throw { code: "invalid_request", message: "identifiant invalide" };
+    }
+    if (!definition.label.trim()) throw { code: "invalid_request", message: "libellé requis" };
+    if (!definition.command.trim()) throw { code: "invalid_request", message: "commande requise" };
+    const saved: AgentDefinition = structuredClone({
+      ...definition,
+      id,
+      label: definition.label.trim(),
+      description: (definition.description ?? "").trim(),
+      command: definition.command.trim(),
+      args: definition.args ?? [],
+      env: definition.env ?? {},
+    });
+    state.agents.set(id, saved);
+    return structuredClone(saved);
+  },
+  agents_delete: ({ id }) => {
+    if (!state.agents.delete(id)) throw notFound("agent");
+    return null;
+  },
+  agents_test: ({ definition }) => {
+    const cmd = definition.command.trim();
+    const bin = (cmd.split(/[\\/]/).pop() ?? cmd).toLowerCase();
+    const installed = ["acli", "node", "python"].includes(bin);
+    if (!installed) {
+      return {
+        ok: false,
+        summary: `commande introuvable : ${cmd}`,
+        details: [],
+        raw: null,
+        authMethods: [],
+        installed: false,
+      };
+    }
+    if (definition.kind === "acp") {
+      return {
+        ok: true,
+        summary: "Connexion ACP réussie.",
+        details: ["Protocole ACP : version 1", `Agent : ${definition.label}`],
+        raw: null,
+        protocolVersion: 1,
+        authMethods: [],
+        installed: true,
+      };
+    }
+    return {
+      ok: true,
+      summary: "Commande trouvée.",
+      details: [`Sortie : ${definition.output === "ndjson" ? "NDJSON" : "texte brut"}`],
+      raw: null,
+      authMethods: [],
+      installed: true,
+    };
+  },
+  agents_import: ({ json }) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(json);
+    } catch {
+      throw { code: "invalid_request", message: "JSON d'agent invalide" };
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw { code: "invalid_request", message: "JSON d'agent invalide" };
+    }
+    const def = parsed as AgentDefinition;
+    return impl.agents_save({ definition: def });
+  },
+  agents_export: ({ id }) => {
+    const d = state.agents.get(id);
+    if (!d) throw notFound("agent");
+    return JSON.stringify(d, null, 2);
+  },
+  agent_set_secret: () => null,
   mcp_list_servers: () => [...state.mcp.values()].map((s) => structuredClone(s)),
   mcp_save_server: ({ config }) => {
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(config.name)) {
