@@ -132,6 +132,12 @@ export const api = {
   codeReadRaw: (workspace: string, path: string) => call("code_read_raw", { workspace, path }),
   codeWriteFile: (workspace: string, path: string, content: string) =>
     call("code_write_file", { workspace, path, content }),
+  terminalOpen: (id: string, workspace: string, cols?: number, rows?: number) =>
+    call("terminal_open", { id, workspace, cols, rows }),
+  terminalWrite: (id: string, data: string) => call("terminal_write", { id, data }),
+  terminalResize: (id: string, cols: number, rows: number) =>
+    call("terminal_resize", { id, cols, rows }),
+  terminalClose: (id: string) => call("terminal_close", { id }),
   agentsList: () => call("agents_list", none),
   agentsSave: (definition: Args<"agents_save">["definition"]) =>
     call("agents_save", { definition }),

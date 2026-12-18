@@ -743,6 +743,9 @@ export const fr = {
       editorLabel: "Contenu du fichier",
     },
     terminal: {
+      liveLabel: "Terminal interactif",
+      liveHint: "Shell du dossier de travail",
+      exited: "Processus terminé (code {{code}})",
       empty: "Aucune commande exécutée dans cette session.",
       hint: "Les commandes lancées par l'agent avec run_command apparaîtront ici avec leur sortie.",
       ok: "Commande réussie",

@@ -20,6 +20,7 @@ pub mod paths;
 pub mod rovodev;
 pub mod sessions;
 pub mod state;
+pub mod terminal;
 pub mod textdiff;
 pub mod voice;
 
@@ -172,6 +173,10 @@ pub fn run() {
             commands::code_read_file,
             commands::code_read_raw,
             commands::code_write_file,
+            commands::terminal_open,
+            commands::terminal_write,
+            commands::terminal_resize,
+            commands::terminal_close,
             commands::agents_list,
             commands::agents_save,
             commands::agents_delete,

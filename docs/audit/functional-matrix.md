@@ -2,9 +2,9 @@
 
 Audit réalisé sans modifier le comportement attendu, sur le **backend simulé** (mode `?demo`, identique au contrat IPC) avec Edge headless piloté en CDP :
 
-- `app/scripts/ui-audit.mjs` — 29 vues (chat, mode Code + panneau Contexte, panneau à onglets Fichiers / Diff / Terminal / Tâches / Points de contrôle en sombre et clair, section Agents (ACP / CLI) en sombre et clair, 9 onglets Réglages dont Diagnostics, thèmes sombre/clair, palettes minuit/sable) : contenus attendus, absence de curseur, débordement horizontal, **contrastes WCAG calculés sur le DOM rendu** (2 771 textes échantillonnés), erreurs console, captures dans `docs/audit/after/`.
+- `app/scripts/ui-audit.mjs` — 29 vues (chat, mode Code + panneau Contexte, panneau à onglets Fichiers / Diff / Terminal / Tâches / Points de contrôle en sombre et clair, section Agents (ACP / CLI) en sombre et clair, 9 onglets Réglages dont Diagnostics, thèmes sombre/clair, palettes minuit/sable) : contenus attendus, absence de curseur, débordement horizontal, **contrastes WCAG calculés sur le DOM rendu** (2 723 textes échantillonnés), erreurs console, captures dans `docs/audit/after/`.
 - `app/scripts/ui-flows.mjs` — 9 parcours réels de bout en bout (clics, saisies, streaming, progression, test de fournisseur, agents ACP/CLI).
-- Tests : Rust workspace (186 tests dont 95 desktop, 3 ignorés), Vitest (145 tests / 35 fichiers), `cargo fmt --check`, `cargo clippy -D warnings`, `tsc --noEmit`, `eslint`, `vite build`, `cargo build --workspace`.
+- Tests : Rust workspace (187 tests dont 96 desktop, 3 ignorés), Vitest (147 tests / 36 fichiers), `cargo fmt --check`, `cargo clippy -D warnings`, `tsc --noEmit`, `eslint`, `vite build`, `cargo build --workspace`.
 
 Résultat de la dernière passe : **29/29 vues OK**, **9/9 parcours OK**, 0 échec de contraste, 0 débordement, 0 erreur console, 0 `input[type=range]`.
 
@@ -24,7 +24,7 @@ Résultat de la dernière passe : **29/29 vues OK**, **9/9 parcours OK**, 0 éch
 | Mode Code | Tâches | Liste `todo_write` (en cours / terminée), barre de progression, persistance `code_events` | Vue `code-taches-dark` auditée, test CodePanel, événements en direct | OK |
 | Mode Code | Points de contrôle | Instantané avant chaque tour d'édition, liste, restauration confirmée (« Revenir à ce point ») | Vue `code-points-light` auditée, test Rust `checkpoint_restores_previous_file_content`, test CodePanel + parcours | OK |
 | Mode Code | Volet Fichiers | Parcours des dossiers du projet, parent/actualiser, aperçu texte numéroté, édition et enregistrement (Ctrl/⌘+S), binaires refusés | Vue `code-fichiers-dark` auditée, tests Rust `dir_entries_*` et `read_and_save_text_file_roundtrip_and_confinement`, tests Vitest CodeFilesPanel, parcours | OK |
-| Mode Code | Volet Terminal | Historique des commandes `run_command` avec sortie, statut et état vide explicite | Vue `code-terminal-light` auditée, test Vitest CodeTerminalPanel, parcours | OK |
+| Mode Code | Volet Terminal | Terminal interactif xterm.js (shell du dossier de travail, saisie/sortie en flux, thème par jetons) au-dessus de l'historique `run_command` | Test Rust `shell_echoes_written_command`, test Vitest CodeLiveTerminal (mock xterm), vue `code-terminal-light` auditée, parcours (xterm monté + accueil simulé) | OK |
 | Mode Code | Panneau redimensionnable | Poignée `separator` ARIA (souris/clavier ←/→), largeur 240–640 px mémorisée | Test Vitest (clavier + localStorage), parcours | OK |
 | Mode Code | Commentaires de diff | Numéros de ligne, commentaire inline envoyé à l'agent (file d'orientation si tour en cours), commentaire conservé sous la ligne | Tests Vitest CodePanel + CodeView (envoi `codeSend`), parcours (commentaire sur `src/demo.ts`) | OK |
 | Mode Code | Sessions parallèles | Indicateur de session en cours dans la barre latérale, plusieurs sessions simultanées possibles | Backend testé (2 sessions parallèles), test Vitest (statut puis effacement), course de création corrigée | OK |
@@ -59,5 +59,5 @@ Résultat de la dernière passe : **29/29 vues OK**, **9/9 parcours OK**, 0 éch
 
 - Passe interactive dans l'app Tauri réelle : boîtes de dialogue natives, FontFace dans WebView2, TTS SAPI, vrais téléchargements GGUF/Whisper (réseau shell bloqué dans l'environnement d'audit).
 - Références visuelles `docs/reference/claude-desktop/` désormais fournies (7 captures + `demo.mp4`) ; comparaison image à image pas encore menée sur tous les écrans.
-- Refonte profonde décrite par `hub-code-mode` : faits = transcript, approbations, contexte, panneau à onglets (diff, tâches, points de contrôle), outils d'exploration/édition/recherche web, file d'orientation, refus motivé, fournisseurs d'agents ACP / CLI (Rovo Dev, enveloppe de commande). **Restent à faire** : terminal interactif xterm.js (le volet Terminal liste déjà les commandes et sorties), vérification dans l'app Tauri réelle.
+- Refonte profonde décrite par `hub-code-mode` : faits = transcript, approbations, contexte, panneau à onglets (diff, tâches, points de contrôle), outils d'exploration/édition/recherche web, file d'orientation, refus motivé, fournisseurs d'agents ACP / CLI (Rovo Dev, enveloppe de commande). **Restent à faire** : PTY complet (redimensionnement réel, programmes plein écran type vim/top), vérification dans l'app Tauri réelle.
 - Agents externes réels : le client ACP et l'enveloppe CLI sont testés contre un faux agent ACP (Node) et des commandes Node ; `acli` (Rovo Dev) n'est pas installé sur la machine de dev, donc la connexion réelle à Rovo Dev reste à vérifier chez l'utilisateur.

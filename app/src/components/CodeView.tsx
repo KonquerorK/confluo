@@ -36,6 +36,7 @@ import { cleanWindowsPath, cn } from "@/lib/utils";
 import { AgentPicker } from "./AgentPicker";
 import { CodeContextPanel } from "./CodeContextPanel";
 import { CodeFilesPanel } from "./CodeFilesPanel";
+import { CodeLiveTerminal } from "./CodeLiveTerminal";
 import { CodePanel, type CodeEditEntry, type CodePanelTab, type DiffComment } from "./CodePanel";
 import { CodeTerminalPanel } from "./CodeTerminalPanel";
 import { CodeTranscript } from "./CodeTranscript";
@@ -844,7 +845,12 @@ export function CodeView() {
             width={panelWidth}
             onComment={(c) => void commentDiff(c)}
             files={<CodeFilesPanel workspace={workspace} />}
-            terminal={<CodeTerminalPanel nodes={nodes} />}
+            terminal={
+              <div className="flex flex-col gap-3">
+                <CodeLiveTerminal workspace={workspace} conversationId={activeId} />
+                <CodeTerminalPanel nodes={nodes} />
+              </div>
+            }
             edits={allEdits}
             todos={todos}
             checkpoints={checkpoints}

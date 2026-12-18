@@ -298,9 +298,11 @@ const flows = [
       await s.run(`click(byText("button", "Enregistrer")); return true;`);
       await s.expectText("Fichier enregistré", "confirmation d'enregistrement");
       await s.expectText("# Projet modifié", "aperçu après enregistrement");
-      // Volet Terminal : état vide sans commande exécutée.
+      // Volet Terminal : terminal interactif xterm + état vide de l'historique.
       await s.run(`document.querySelector('[role="tab"][aria-label="Terminal"]').click(); return true;`);
-      await s.expectText("Aucune commande exécutée dans cette session.", "terminal vide");
+      await s.waitFor(`Boolean(document.querySelector('[data-code-terminal-live] .xterm'))`, "terminal interactif xterm monté");
+      await s.waitFor(`(document.querySelector('[data-code-terminal-live]')?.textContent || "").includes("terminal simulé")`, "accueil du terminal simulé");
+      await s.expectText("Aucune commande exécutée dans cette session.", "historique de commandes vide");
       // Commentaire de diff envoyé à l'agent.
       await s.run(`document.querySelector('[role="tab"][aria-label="Diff"]').click(); return true;`);
       await s.waitFor(`Boolean(document.querySelector('[data-code-diff] button[aria-label*="+const demo = true;"]'))`, "ligne de diff commentable");
@@ -312,7 +314,7 @@ const flows = [
       return [
         "contexte + fichiers inclus/introuvable + modes Plan/Manuel + envoi agent OK",
         "panneau: diff +3 −1, tâches 1/2, point de contrôle restaurable OK",
-        "panneau: redimensionnement clavier, volet Fichiers (lecture + édition/enregistrement) et Terminal OK",
+        "panneau: redimensionnement clavier, volet Fichiers (lecture + édition/enregistrement) et Terminal interactif xterm OK",
         "commentaire de diff transmis à l'agent OK",
       ];
     },

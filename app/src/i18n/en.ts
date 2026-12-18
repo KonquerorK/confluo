@@ -745,6 +745,9 @@ export const en: Dict = {
       editorLabel: "File content",
     },
     terminal: {
+      liveLabel: "Interactive terminal",
+      liveHint: "Working folder shell",
+      exited: "Process ended (code {{code}})",
       empty: "No command has run in this session.",
       hint: "Commands started by the agent with run_command will show up here with their output.",
       ok: "Command succeeded",

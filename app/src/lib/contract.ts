@@ -699,6 +699,14 @@ export interface Commands {
   code_read_raw: [{ workspace: string; path: string }, string];
   /** Enregistre le contenu texte d'un fichier existant du projet. */
   code_write_file: [{ workspace: string; path: string; content: string }, number];
+  /** Ouvre un terminal interactif (shell du dossier de travail). */
+  terminal_open: [{ id: string; workspace: string; cols?: number; rows?: number }, null];
+  /** Écrit dans le stdin du terminal interactif. */
+  terminal_write: [{ id: string; data: string }, null];
+  /** Redimensionne le terminal interactif. */
+  terminal_resize: [{ id: string; cols: number; rows: number }, null];
+  /** Ferme le terminal interactif. */
+  terminal_close: [{ id: string }, null];
   /** Fournisseurs d'agents du mode Code (ACP / CLI). */
   agents_list: [Record<string, never>, AgentView[]];
   agents_save: [{ definition: AgentDefinition }, AgentDefinition];
@@ -763,4 +771,8 @@ export interface Events {
   "code:approval": CodeApprovalRequest;
   "code:event": CodeEvent;
   "engine:progress": EngineProgress;
+  /** Données du terminal interactif du mode Code. */
+  "terminal:data": { id: string; data: string };
+  /** Fin du processus du terminal interactif. */
+  "terminal:exit": { id: string; code: number | null };
 }

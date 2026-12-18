@@ -89,6 +89,8 @@ interface State {
   requests: RequestRecord[];
   /** Fichiers du projet simulé (volet Fichiers / éditeur). */
   files: Map<string, string>;
+  /** Terminaux interactifs simulés : id → tampon de saisie en cours. */
+  terminals: Map<string, { workspace: string; input: string }>;
 }
 
 function freshState(): State {
@@ -124,6 +126,7 @@ function freshState(): State {
       ["src/main.rs", 'fn main() {\n    println!("bonjour");\n}'],
       ["src/lib.ts", "export const demo = true;"],
     ]),
+    terminals: new Map(),
     providers,
     settings: structuredClone(DEFAULT_SETTINGS),
     hasToken: false,
@@ -138,6 +141,8 @@ function freshState(): State {
       "code:event": new Set(),
       "engine:progress": new Set(),
       "hub:progress": new Set(),
+      "terminal:data": new Set(),
+      "terminal:exit": new Set(),
     },
     agents: new Map([
       [
@@ -1217,6 +1222,64 @@ const impl: Impl = {
     }
     state.files.set(path, content);
     return content.length;
+  },
+  terminal_open: ({ id, workspace }) => {
+    state.terminals.set(id, { workspace, input: "" });
+    setTimeout(() => {
+      if (!state.terminals.has(id)) return;
+      emit("terminal:data", {
+        id,
+        data: `Confluo — terminal simulé\r\n${workspace}> `,
+      });
+    }, 0);
+    return null;
+  },
+  terminal_write: ({ id, data }) => {
+    const term = state.terminals.get(id);
+    if (!term) throw { code: "invalid_request", message: "terminal fermé ou inconnu" };
+    const reply = (text: string) => emit("terminal:data", { id, data: text });
+    for (const ch of data) {
+      if (ch === "\u0003") {
+        term.input = "";
+        reply("^C\r\n" + term.workspace + "> ");
+      } else if (ch === "\r" || ch === "\n") {
+        const line = term.input.trim();
+        term.input = "";
+        reply("\r\n");
+        if (!line) {
+          reply(term.workspace + "> ");
+        } else if (line === "clear" || line === "cls") {
+          reply("\x1b[2J\x1b[H" + term.workspace + "> ");
+        } else if (line === "pwd") {
+          reply(term.workspace + "\r\n" + term.workspace + "> ");
+        } else if (line === "ls" || line === "dir") {
+          reply("README.md  src/\r\n" + term.workspace + "> ");
+        } else if (line === "help") {
+          reply(
+            "Commandes simulées : help, pwd, ls, echo <texte>, clear\r\n" + term.workspace + "> ",
+          );
+        } else if (line.startsWith("echo ")) {
+          reply(line.slice(5) + "\r\n" + term.workspace + "> ");
+        } else {
+          reply(`commande inconnue : ${line}\r\n` + term.workspace + "> ");
+        }
+      } else if (ch === "\u007f" || ch === "\b") {
+        if (term.input.length > 0) {
+          term.input = term.input.slice(0, -1);
+          reply("\b \b");
+        }
+      } else if (ch >= " ") {
+        term.input += ch;
+        reply(ch);
+      }
+    }
+    return null;
+  },
+  terminal_resize: () => null,
+  terminal_close: ({ id }) => {
+    state.terminals.delete(id);
+    emit("terminal:exit", { id, code: null });
+    return null;
   },
   mcp_list_servers: () => [...state.mcp.values()].map((s) => structuredClone(s)),
   mcp_save_server: ({ config }) => {

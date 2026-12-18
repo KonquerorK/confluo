@@ -207,6 +207,8 @@ pub struct AppState {
     pub code: Arc<crate::code::CodeRuntime>,
     /// Fournisseurs d'agents externes (ACP / CLI) du mode Code.
     pub agents: Arc<crate::agents::AgentManager>,
+    /// Terminaux interactifs du mode Code.
+    pub terminals: Arc<crate::terminal::TerminalManager>,
     /// Serveurs MCP configurés et connectés.
     pub mcp: Arc<crate::mcp::McpManager>,
     /// Modèles locaux GGUF et moteur llama-server.
@@ -242,6 +244,7 @@ impl AppState {
             downloads: crate::downloads::DownloadManager::new(),
             code: Arc::new(crate::code::CodeRuntime::new()),
             agents: Arc::new(crate::agents::AgentManager::load(data_dir)),
+            terminals: Arc::new(crate::terminal::TerminalManager::new()),
             mcp,
             local,
         })
@@ -792,6 +795,7 @@ impl AppState {
                 t.cancel();
             }
         }
+        self.terminals.close_all();
         self.agents.shutdown().await;
         self.mcp.shutdown().await;
         self.local.stop().await;

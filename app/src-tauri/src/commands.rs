@@ -1491,3 +1491,85 @@ pub async fn code_write_file(workspace: String, path: String, content: String) -
     .await
     .map_err(|e| CmdError::new("internal", e.to_string()))?
 }
+
+/// Événement de données du terminal interactif (`terminal:data`).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalDataEvent {
+    pub id: String,
+    pub data: String,
+}
+
+/// Événement de fin du terminal interactif (`terminal:exit`).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalExitEvent {
+    pub id: String,
+    pub code: Option<i32>,
+}
+
+fn terminal_emitter(app: &AppHandle) -> crate::terminal::Emitter {
+    let app = app.clone();
+    std::sync::Arc::new(move |ev| match ev {
+        crate::terminal::TerminalEvent::Data { id, data } => {
+            let _ = app.emit("terminal:data", TerminalDataEvent { id, data });
+        }
+        crate::terminal::TerminalEvent::Exit { id, code } => {
+            let _ = app.emit("terminal:exit", TerminalExitEvent { id, code });
+        }
+    })
+}
+
+/// Ouvre un terminal interactif (shell du dossier de travail) pour un onglet.
+#[tauri::command]
+pub async fn terminal_open(
+    app: AppHandle,
+    state: S<'_>,
+    id: String,
+    workspace: String,
+    cols: Option<u16>,
+    rows: Option<u16>,
+) -> CmdResult<()> {
+    let id = id.trim().to_string();
+    if id.is_empty() || id.len() > 128 {
+        return Err(CmdError::invalid("identifiant de terminal invalide"));
+    }
+    let _ = (cols, rows);
+    let ws = tokio::task::spawn_blocking(move || crate::code::resolve_workspace(&workspace))
+        .await
+        .map_err(|e| CmdError::new("internal", e.to_string()))??;
+    state
+        .terminals
+        .open(&id, &ws, terminal_emitter(&app))
+        .map_err(CmdError::invalid)
+}
+
+/// Écrit dans le stdin du shell du terminal interactif.
+#[tauri::command]
+pub async fn terminal_write(state: S<'_>, id: String, data: String) -> CmdResult<()> {
+    if data.len() > 64 * 1024 {
+        return Err(CmdError::invalid("entrée terminal trop volumineuse"));
+    }
+    if state.terminals.write(&id, &data) {
+        Ok(())
+    } else {
+        Err(CmdError::invalid("terminal fermé ou inconnu"))
+    }
+}
+
+/// Redimensionne le terminal (sans PTY, vérifie seulement la session).
+#[tauri::command]
+pub async fn terminal_resize(state: S<'_>, id: String, cols: u16, rows: u16) -> CmdResult<()> {
+    if state.terminals.resize(&id, cols, rows) {
+        Ok(())
+    } else {
+        Err(CmdError::invalid("terminal fermé ou inconnu"))
+    }
+}
+
+/// Ferme le terminal interactif (tue le shell).
+#[tauri::command]
+pub async fn terminal_close(state: S<'_>, id: String) -> CmdResult<()> {
+    state.terminals.close(&id);
+    Ok(())
+}
