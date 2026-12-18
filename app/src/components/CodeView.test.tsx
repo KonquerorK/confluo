@@ -203,6 +203,45 @@ describe("mode Code (backend simulé)", () => {
     detailSpy.mockRestore();
   });
 
+  it("envoie un commentaire de diff à l'agent", { timeout: 60_000 }, async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await user.click(await screen.findByRole("tab", { name: "Code" }));
+    const folder = await screen.findByLabelText("Dossier de travail");
+    await user.type(folder, "C:\\projets\\demo");
+    const box = await screen.findByRole("textbox", { name: "Écrivez un message…" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Choisir un modèle" })).toHaveTextContent("llama3.2:3b"), {
+      timeout: 10_000,
+    });
+    await user.type(box, "Modifie le fichier{Enter}");
+    await waitFor(() => expect(useUi.getState().activeConversationId).not.toBeNull(), { timeout: 15_000 });
+    const conversationId = useUi.getState().activeConversationId!;
+    mockEmit("code:event", {
+      kind: "edit",
+      conversationId,
+      messageId: "m1",
+      path: "src/app.ts",
+      added: 2,
+      removed: 1,
+      diff: "@@ -1,1 +1,2 @@\n-ancien\n+nouveau\n+suite",
+    });
+    await user.click(await screen.findByRole("button", { name: "Voir le diff (2 ajoutées, 1 retirées)" }));
+    await user.click(await screen.findByRole("button", { name: /Commenter la ligne 2/ }));
+    await user.type(
+      screen.getByRole("textbox", { name: "Décrivez la modification souhaitée sur cette ligne…" }),
+      "Renomme la variable",
+    );
+    const sendSpy = vi.spyOn(api, "codeSend").mockResolvedValue({ userMessage: null, queued: false });
+    await user.click(screen.getByRole("button", { name: "Envoyer le commentaire" }));
+    await waitFor(() => expect(sendSpy).toHaveBeenCalled());
+    expect(sendSpy.mock.calls[0]![0]).toMatchObject({
+      conversationId,
+      text: expect.stringContaining("Commentaire sur src/app.ts ligne 2"),
+    });
+    expect(sendSpy.mock.calls[0]![0].text).toContain("Renomme la variable");
+    sendSpy.mockRestore();
+  });
+
   it("redimensionne le volet latéral au clavier et mémorise la largeur", { timeout: 60_000 }, async () => {
     const user = userEvent.setup();
     renderApp();

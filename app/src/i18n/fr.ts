@@ -695,6 +695,8 @@ export const fr = {
       checkpoints: "Points",
       close: "Fermer le panneau",
       diffOpen: "Voir le diff ({{added}} ajoutées, {{removed}} retirées)",
+      diffHint:
+        "Survolez une ligne puis cliquez l'icône pour la commenter : le commentaire est envoyé à l'agent.",
       diffEmpty:
         "Aucune modification pour l'instant. Les fichiers écrits ou modifiés par l'agent apparaîtront ici avec leur diff.",
       diffTruncated: "Diff tronqué à l'affichage ({{count}} lignes au total).",
@@ -717,6 +719,14 @@ export const fr = {
       resize: "Redimensionner le panneau",
     },
     running: "Session en cours d'exécution",
+    comment: {
+      add: "Commenter cette ligne",
+      addLine: "Commenter la ligne {{line}} : {{text}}",
+      placeholder: "Décrivez la modification souhaitée sur cette ligne…",
+      send: "Envoyer le commentaire",
+      sent: "Commentaire envoyé",
+      prompt: "Commentaire sur {{path}} ligne {{line}} (« {{lineText}} ») : {{body}}",
+    },
     files: {
       noWorkspace: "Choisissez un dossier de travail pour parcourir ses fichiers.",
       closeFile: "Fermer l'aperçu",

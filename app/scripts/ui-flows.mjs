@@ -295,10 +295,19 @@ const flows = [
       // Volet Terminal : état vide sans commande exécutée.
       await s.run(`document.querySelector('[role="tab"][aria-label="Terminal"]').click(); return true;`);
       await s.expectText("Aucune commande exécutée dans cette session.", "terminal vide");
+      // Commentaire de diff envoyé à l'agent.
+      await s.run(`document.querySelector('[role="tab"][aria-label="Diff"]').click(); return true;`);
+      await s.waitFor(`Boolean(document.querySelector('[data-code-diff] button[aria-label*="+const demo = true;"]'))`, "ligne de diff commentable");
+      await s.run(`document.querySelector('[data-code-diff] button[aria-label*="+const demo = true;"]').click(); return true;`);
+      await s.run(`setV(byAria("Décrivez la modification souhaitée sur cette ligne…"), "Ajoute un commentaire utile"); return true;`);
+      await s.run(`click(byText("button", "Envoyer le commentaire")); return true;`);
+      await s.expectText("Commentaire sur src/demo.ts ligne 1", "commentaire de diff envoyé à l'agent", 10000);
+      await s.waitFor(`!byAria("Arrêter")`, "fin du tour après commentaire", 20000);
       return [
         "contexte + fichiers inclus/introuvable + modes Plan/Manuel + envoi agent OK",
         "panneau: diff +3 −1, tâches 1/2, point de contrôle restaurable OK",
         "panneau: redimensionnement clavier, volet Fichiers (README) et Terminal OK",
+        "commentaire de diff transmis à l'agent OK",
       ];
     },
   },

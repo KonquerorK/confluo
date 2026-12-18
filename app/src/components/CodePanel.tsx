@@ -14,7 +14,9 @@ import {
   Info,
   ListTodo,
   Loader2,
+  MessageSquarePlus,
   RotateCcw,
+  Send,
   SquareTerminal,
   X,
 } from "lucide-react";
@@ -35,6 +37,16 @@ export interface CodeEditEntry {
   diff: string;
 }
 
+/** Commentaire en ligne sur une ligne de diff, transmis à l'agent. */
+export interface DiffComment {
+  path: string;
+  /** Numéro de ligne (côté nouveau pour les ajouts, côté ancien pour les retraits). */
+  line: number;
+  /** Ligne de diff commentée, préfixe +/− compris. */
+  text: string;
+  body: string;
+}
+
 export interface CodePanelProps {
   tab: CodePanelTab;
   onTab: (tab: CodePanelTab) => void;
@@ -51,33 +63,57 @@ export interface CodePanelProps {
   restoringId?: string | null;
   restoredId?: string | null;
   restoreError?: string | null;
+  /** Envoie un commentaire de ligne à l'agent (mode Code). */
+  onComment?: (comment: DiffComment) => void | Promise<void>;
 }
 
 const MAX_DIFF_LINES = 400;
 
-function DiffLine({ line }: { line: string }) {
-  const added = line.startsWith("+") && !line.startsWith("+++");
-  const removed = line.startsWith("-") && !line.startsWith("---");
-  const hunk = line.startsWith("@@");
-  const header = line.startsWith("+++") || line.startsWith("---");
-  return (
-    <div
-      className={cn(
-        "px-2 whitespace-pre",
-        added && "bg-ok/10 text-ok",
-        removed && "bg-danger/10 text-danger",
-        hunk && "bg-surface-2 text-accent-text",
-        (header || (!added && !removed && !hunk)) && "text-muted",
-      )}
-    >
-      {line || " "}
-    </div>
-  );
+interface ParsedLine {
+  line: string;
+  lineNo: number | null;
 }
 
-function DiffView({ edits }: { edits: CodeEditEntry[] }) {
+/** Suit les numéros de ligne des hunks unifiés (ancien pour −, nouveau pour +). */
+function parseDiff(diff: string): ParsedLine[] {
+  const out: ParsedLine[] = [];
+  let oldNo = 0;
+  let newNo = 0;
+  for (const line of diff.split("\n")) {
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+    if (hunk) {
+      oldNo = Number(hunk[1]);
+      newNo = Number(hunk[2]);
+      out.push({ line, lineNo: null });
+    } else if (line.startsWith("+++") || line.startsWith("---")) {
+      out.push({ line, lineNo: null });
+    } else if (line.startsWith("+")) {
+      out.push({ line, lineNo: newNo });
+      newNo += 1;
+    } else if (line.startsWith("-")) {
+      out.push({ line, lineNo: oldNo });
+      oldNo += 1;
+    } else {
+      out.push({ line, lineNo: newNo || null });
+      newNo += 1;
+      oldNo += 1;
+    }
+  }
+  return out;
+}
+
+function DiffView({
+  edits,
+  onComment,
+}: {
+  edits: CodeEditEntry[];
+  onComment?: (comment: DiffComment) => void | Promise<void>;
+}) {
   const { t } = useTranslation();
   const [selected, setSelected] = useState<string | null>(null);
+  const [commentAt, setCommentAt] = useState<number | null>(null);
+  const [draft, setDraft] = useState("");
+  const [sent, setSent] = useState<Record<string, string>>({});
 
   const files = useMemo(() => {
     const map = new Map<string, { path: string; added: number; removed: number; edits: CodeEditEntry[] }>();
@@ -91,16 +127,31 @@ function DiffView({ edits }: { edits: CodeEditEntry[] }) {
     return [...map.values()];
   }, [edits]);
 
-  const active =
-    files.find((f) => f.path === selected) ?? files[0] ?? null;
+  const active = files.find((f) => f.path === selected) ?? files[0] ?? null;
+  const activePath = active?.path ?? null;
   const lines = useMemo(() => {
     if (!active) return [];
     return active.edits
       .slice()
       .reverse()
-      .flatMap((e) => e.diff.split("\n"));
+      .flatMap((e) => parseDiff(e.diff));
   }, [active]);
   const shown = lines.slice(0, MAX_DIFF_LINES);
+
+  useEffect(() => {
+    setCommentAt(null);
+    setDraft("");
+  }, [activePath]);
+
+  const submitComment = (index: number, pl: ParsedLine) => {
+    const body = draft.trim();
+    if (!body || !activePath || !onComment) return;
+    const key = `${activePath}#${index}`;
+    setSent((m) => ({ ...m, [key]: body }));
+    setCommentAt(null);
+    setDraft("");
+    void onComment({ path: activePath, line: pl.lineNo ?? 0, text: pl.line, body });
+  };
 
   if (!edits.length) {
     return <p className="text-[0.76rem] leading-relaxed text-faint">{t("code.panel.diffEmpty")}</p>;
@@ -141,10 +192,113 @@ function DiffView({ edits }: { edits: CodeEditEntry[] }) {
             <span className="text-ok">+{active.added}</span>
             <span className="text-danger">−{active.removed}</span>
           </div>
+          {onComment ? (
+            <p className="border-b border-border px-2 py-1 font-sans text-[0.68rem] leading-relaxed text-faint">
+              {t("code.panel.diffHint")}
+            </p>
+          ) : null}
           <div className="max-h-80 overflow-auto py-1 font-mono text-[0.7rem] leading-relaxed">
-            {shown.map((line, i) => (
-              <DiffLine key={i} line={line} />
-            ))}
+            {shown.map((pl, i) => {
+              const key = `${active.path}#${i}`;
+              const added = pl.line.startsWith("+") && !pl.line.startsWith("+++");
+              const removed = pl.line.startsWith("-") && !pl.line.startsWith("---");
+              const hunk = pl.line.startsWith("@@");
+              const header = pl.line.startsWith("+++") || pl.line.startsWith("---");
+              const commentable = Boolean(onComment) && !hunk && !header && pl.lineNo !== null;
+              const sentBody = sent[key];
+              return (
+                <div
+                  key={key}
+                  className={cn(
+                    "group/line",
+                    added && "bg-ok/10",
+                    removed && "bg-danger/10",
+                    hunk && "bg-surface-2",
+                  )}
+                  data-diff-line={i}
+                >
+                  <div className="flex items-start">
+                    <span className="w-7 shrink-0 pr-1 text-right text-[0.62rem] text-faint tabular-nums select-none">
+                      {pl.lineNo ?? ""}
+                    </span>
+                    <span
+                      className={cn(
+                        "min-w-0 flex-1 whitespace-pre",
+                        added && "text-ok",
+                        removed && "text-danger",
+                        hunk && "text-accent-text",
+                        (header || (!added && !removed && !hunk)) && "text-muted",
+                      )}
+                    >
+                      {pl.line || " "}
+                    </span>
+                    {commentable ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCommentAt(commentAt === i ? null : i);
+                          setDraft("");
+                        }}
+                        aria-label={t("code.comment.addLine", {
+                          line: pl.lineNo,
+                          text: pl.line.slice(0, 32),
+                        })}
+                        title={t("code.comment.add")}
+                        className="cf-press mr-1 shrink-0 rounded p-0.5 text-faint opacity-0 transition-opacity group-hover/line:opacity-100 hover:text-fg focus-visible:opacity-100"
+                      >
+                        <MessageSquarePlus className="size-3" />
+                      </button>
+                    ) : null}
+                  </div>
+                  {commentAt === i ? (
+                    <div className="cf-enter mx-2 mb-1.5 flex flex-col gap-1.5 rounded-[var(--radius)] border border-border-strong bg-surface p-2 font-sans text-[0.74rem]">
+                      <textarea
+                        aria-label={t("code.comment.placeholder")}
+                        value={draft}
+                        onChange={(e) => setDraft(e.target.value)}
+                        placeholder={t("code.comment.placeholder")}
+                        rows={2}
+                        autoFocus
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") {
+                            setCommentAt(null);
+                            setDraft("");
+                          } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                            e.preventDefault();
+                            submitComment(i, pl);
+                          }
+                        }}
+                        className="w-full resize-y rounded border border-border bg-bg px-2 py-1 text-fg placeholder:text-faint focus-visible:border-accent focus-visible:outline-none"
+                      />
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setCommentAt(null);
+                            setDraft("");
+                          }}
+                        >
+                          {t("common.cancel")}
+                        </Button>
+                        <Button size="sm" onClick={() => submitComment(i, pl)} disabled={!draft.trim()}>
+                          <Send className="size-3" /> {t("code.comment.send")}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+                  {sentBody ? (
+                    <div className="cf-enter mx-2 mb-1.5 flex items-start gap-1.5 rounded-[var(--radius)] border border-border bg-surface-2 px-2 py-1 font-sans text-[0.72rem] text-muted">
+                      <Check className="mt-0.5 size-3 shrink-0 text-ok" />
+                      <span className="min-w-0 flex-1">
+                        <span className="sr-only">{t("code.comment.sent")} </span>
+                        {sentBody}
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
           {lines.length > shown.length ? (
             <p className="border-t border-border px-2 py-1 text-[0.68rem] text-faint">
@@ -323,6 +477,7 @@ export function CodePanel({
   restoringId,
   restoredId,
   restoreError,
+  onComment,
 }: CodePanelProps) {
   const { t } = useTranslation();
   const added = edits.reduce((n, e) => n + e.added, 0);
@@ -407,7 +562,7 @@ export function CodePanel({
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         {tab === "context" ? context : null}
         {tab === "files" ? files : null}
-        {tab === "diff" ? <DiffView edits={edits} /> : null}
+        {tab === "diff" ? <DiffView edits={edits} onComment={onComment} /> : null}
         {tab === "terminal" ? terminal : null}
         {tab === "todos" ? <TodosView todos={todos} /> : null}
         {tab === "checkpoints" ? (

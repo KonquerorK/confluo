@@ -36,7 +36,7 @@ import { cleanWindowsPath, cn } from "@/lib/utils";
 import { AgentPicker } from "./AgentPicker";
 import { CodeContextPanel } from "./CodeContextPanel";
 import { CodeFilesPanel } from "./CodeFilesPanel";
-import { CodePanel, type CodeEditEntry, type CodePanelTab } from "./CodePanel";
+import { CodePanel, type CodeEditEntry, type CodePanelTab, type DiffComment } from "./CodePanel";
 import { CodeTerminalPanel } from "./CodeTerminalPanel";
 import { CodeTranscript } from "./CodeTranscript";
 import { Composer } from "./Composer";
@@ -666,6 +666,19 @@ export function CodeView() {
     }
   };
 
+  // Commentaire de diff : envoyé comme message (mis en file si un tour tourne déjà).
+  const commentDiff = (c: DiffComment) => {
+    const lineText = c.text.length > 160 ? `${c.text.slice(0, 160)}…` : c.text;
+    return send(
+      t("code.comment.prompt", {
+        path: c.path,
+        line: c.line,
+        lineText,
+        body: c.body.trim(),
+      }),
+    );
+  };
+
   const modelEntry = modelList.find((m) => m.id === model);
   const picker = (
     <span className="flex min-w-0 items-center gap-1">
@@ -829,6 +842,7 @@ export function CodeView() {
             onTab={setPanelTab}
             onClose={() => setPanelOpen(false)}
             width={panelWidth}
+            onComment={(c) => void commentDiff(c)}
             files={<CodeFilesPanel workspace={workspace} />}
             terminal={<CodeTerminalPanel nodes={nodes} />}
             edits={allEdits}

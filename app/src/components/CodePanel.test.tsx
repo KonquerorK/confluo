@@ -112,6 +112,23 @@ describe("CodePanel", () => {
     expect(screen.getByText(/Aucune modification pour l'instant/)).toBeInTheDocument();
   });
 
+  it("envoie un commentaire de ligne à l'agent", async () => {
+    const user = userEvent.setup();
+    const onComment = vi.fn();
+    render(<CodePanel {...props({ tab: "diff", onComment })} />);
+    await user.click(screen.getByRole("button", { name: /Commenter la ligne 2/ }));
+    const box = screen.getByRole("textbox", { name: "Décrivez la modification souhaitée sur cette ligne…" });
+    await user.type(box, "Utilise un nom plus clair");
+    await user.click(screen.getByRole("button", { name: "Envoyer le commentaire" }));
+    expect(onComment).toHaveBeenCalledWith({
+      path: "src/a.ts",
+      line: 2,
+      text: "+suite",
+      body: "Utilise un nom plus clair",
+    });
+    expect(screen.getByText("Utilise un nom plus clair")).toBeInTheDocument();
+  });
+
   it("propose les volets Fichiers et Terminal et applique la largeur demandée", async () => {
     const user = userEvent.setup();
     const onTab = vi.fn();

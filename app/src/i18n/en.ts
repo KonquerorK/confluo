@@ -697,6 +697,8 @@ export const en: Dict = {
       checkpoints: "Points",
       close: "Close the panel",
       diffOpen: "Show diff ({{added}} added, {{removed}} removed)",
+      diffHint:
+        "Hover a line and click the icon to comment on it: the comment is sent to the agent.",
       diffEmpty:
         "No changes yet. Files written or edited by the agent will show up here with their diff.",
       diffTruncated: "Diff truncated on screen ({{count}} lines in total).",
@@ -719,6 +721,14 @@ export const en: Dict = {
       resize: "Resize panel",
     },
     running: "Session running",
+    comment: {
+      add: "Comment on this line",
+      addLine: "Comment on line {{line}}: {{text}}",
+      placeholder: "Describe the change you want on this line…",
+      send: "Send comment",
+      sent: "Comment sent",
+      prompt: 'Comment on {{path}} line {{line}} ("{{lineText}}"): {{body}}',
+    },
     files: {
       noWorkspace: "Pick a working folder to browse its files.",
       closeFile: "Close preview",
