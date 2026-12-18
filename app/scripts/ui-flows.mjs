@@ -264,15 +264,36 @@ const flows = [
       await s.expectText("src/main.rs", "fichier inclus");
       await s.run(`setV(byAria("Chemin relatif, ex. src/lib.rs"), "absent.txt"); click(byAria("Inclure ce fichier")); return true;`);
       await s.expectText("introuvable", "fichier manquant signalé");
-      await s.run(`click(byText("button", "Strict")); return true;`);
-      await s.waitFor(`byText("button", "Strict").getAttribute("aria-pressed") === "true"`, "niveau strict actif");
+      await s.run(`click(byText("button", "Plan")); return true;`);
+      await s.waitFor(`byText("button", "Plan").getAttribute("aria-pressed") === "true"`, "mode Plan actif");
+      await s.run(`click(byText("button", "Manuel")); return true;`);
+      await s.waitFor(`byText("button", "Manuel").getAttribute("aria-pressed") === "true"`, "mode Manuel actif");
       await s.run(`setV(document.querySelector("textarea"), "Explique le projet"); return true;`);
       await s.waitFor(`!byAria("Envoyer").disabled`, "envoi Code actif");
       await s.run(`click(byAria("Envoyer")); return true;`);
       await s.expectText("Explique le projet", "prompt Code affiché");
       await s.expectText("Réponse simulée à : Explique le projet", "réponse Code", 20000);
       await s.waitFor(`!byAria("Arrêter")`, "fin du flux Code", 20000);
-      return ["contexte + fichiers inclus/introuvable + niveau strict + envoi agent OK"];
+      return ["contexte + fichiers inclus/introuvable + modes Plan/Manuel + envoi agent OK"];
+    },
+  },
+  {
+    name: "diagnostics-journal-et-test-provider",
+    async run(s) {
+      await s.navigate(`${BASE}/?demo&settings=diagnostics`);
+      await s.expectText("Tester un fournisseur", "section de test");
+      await s.expectText("demo/confluo-demo", "journal des requêtes");
+      await s.expectText("Passerelle locale", "route passerelle");
+      await s.run(`
+        const el = byAria("Fournisseur à tester");
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(el, "demo");
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        return true;`);
+      await s.run(`click(byText("button", "Tester")); return true;`);
+      await s.expectText("2 modèles disponibles", "test fournisseur OK", 8000);
+      await s.run(`click(byText("button", "Effacer le journal")); return true;`);
+      await s.expectText("Aucune requête enregistrée", "journal effacé", 8000);
+      return ["journal affiché + test provider démo + effacement OK"];
     },
   },
 ];

@@ -69,3 +69,13 @@ export function formatDuration(ms: number, locale = "fr"): string {
 export function formatCount(n: number, locale = "fr"): string {
   return n.toLocaleString(locale);
 }
+
+const VERBATIM_UNC = "\\\\?\\UNC\\";
+const VERBATIM = "\\\\?\\";
+
+/** Retire le préfixe verbatim Windows `\\?\` (et convertit `\\?\UNC\`). */
+export function cleanWindowsPath(path: string): string {
+  if (path.startsWith(VERBATIM_UNC)) return "\\\\" + path.slice(VERBATIM_UNC.length);
+  if (path.startsWith(VERBATIM)) return path.slice(VERBATIM.length);
+  return path;
+}

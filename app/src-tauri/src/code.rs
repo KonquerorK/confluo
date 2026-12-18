@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use confluo_core::router::Router;
 use confluo_core::{ChatChunk, ChatRequest, ContentBlock, Role, ToolDef, Usage};
-use confluo_store::{ApiError, MessageStatus, NewMessage, Store};
+use confluo_store::{ApiError, MessageStatus, NewMessage, RequestRecord, Store};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -180,7 +180,7 @@ pub fn resolve_workspace(workspace: &str) -> CmdResult<PathBuf> {
     if dir.is_empty() {
         return Err(CmdError::invalid("choisissez un dossier de travail"));
     }
-    let canon = std::fs::canonicalize(dir)
+    let canon = crate::paths::canonical(Path::new(dir))
         .map_err(|e| CmdError::invalid(format!("dossier de travail introuvable : {e}")))?;
     if !canon.is_dir() {
         return Err(CmdError::invalid(
@@ -220,7 +220,7 @@ pub fn resolve_in_workspace(workspace: &Path, rel: &str) -> CmdResult<PathBuf> {
             _ => break,
         }
     }
-    let canon = std::fs::canonicalize(&existing)
+    let canon = crate::paths::canonical(&existing)
         .map_err(|e| CmdError::invalid(format!("chemin invalide : {e}")))?;
     if !canon.starts_with(workspace) {
         return Err(CmdError::invalid("chemin hors du dossier de travail"));
@@ -314,25 +314,127 @@ pub fn agent_tools(mcp: &[McpAgentTool]) -> Vec<ToolDef> {
     defs
 }
 
-/// Niveau d'autorisation des outils du mode Code.
-/// - `Strict` : chaque outil demande un accord (y compris lecture et listing) ;
-/// - `Standard` : lecture et listing libres, écriture / commandes / MCP soumis à accord ;
-/// - `Trusted` : lecture, listing et écriture libres dans le dossier ; commandes et MCP toujours soumis à accord.
+/// Mode de permission des outils du mode Code (vocabulaire Claude Desktop).
+/// - `Manual` : lecture libre ; écriture, commandes et outils MCP demandent un accord ;
+/// - `AcceptEdits` : écriture libre dans le dossier ; commandes et MCP demandent un accord ;
+/// - `Plan` : aucune écriture ni commande (l'agent propose un plan) ; lecture libre ;
+/// - `Auto` : écriture et commandes libres, sauf commandes dangereuses ; MCP demandent un accord ;
+/// - `Bypass` : tout est autorisé sans demande (avertissement et confirmation dans l'UI).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ApprovalLevel {
-    Strict,
     #[default]
-    Standard,
-    Trusted,
+    Manual,
+    AcceptEdits,
+    Plan,
+    Auto,
+    Bypass,
 }
 
 impl ApprovalLevel {
+    /// Analyse la valeur reçue du frontend (accepte aussi les anciens noms).
     pub fn parse(raw: Option<&str>) -> Self {
         match raw.map(str::trim).unwrap_or_default() {
-            "strict" => Self::Strict,
-            "trusted" => Self::Trusted,
-            _ => Self::Standard,
+            "accept_edits" | "acceptEdits" | "accept-edits" | "trusted" => Self::AcceptEdits,
+            "plan" => Self::Plan,
+            "auto" => Self::Auto,
+            "bypass" => Self::Bypass,
+            "manual" | "standard" | "strict" => Self::Manual,
+            _ => Self::Manual,
         }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Manual => "manual",
+            Self::AcceptEdits => "acceptEdits",
+            Self::Plan => "plan",
+            Self::Auto => "auto",
+            Self::Bypass => "bypass",
+        }
+    }
+}
+
+/// Décision de permission pour un appel d'outil.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Policy {
+    Allow,
+    Ask,
+    Deny,
+}
+
+/// Détecte les commandes manifestement destructrices ou dangereuses (toujours
+/// soumises à accord hors mode Bypass).
+pub fn is_dangerous_command(command: &str) -> bool {
+    let c = command.to_ascii_lowercase();
+    const PATTERNS: &[&str] = &[
+        "rm -rf",
+        "rm -fr",
+        "rm -r -f",
+        "del /f",
+        "del /s",
+        "del /q",
+        "rmdir /s",
+        "rd /s",
+        "format ",
+        "mkfs",
+        "diskpart",
+        "shutdown",
+        "reboot",
+        "git push --force",
+        "git push -f",
+        "git reset --hard",
+        "git clean -fd",
+        "remove-item -recurse",
+        "remove-item -r ",
+        "reg delete",
+        "takeown",
+        "icacls ",
+        "cacls ",
+        "| sh",
+        "| bash",
+        "| iex",
+        "invoke-expression",
+        "chmod -r 777",
+        "> /dev/sd",
+        "dd if=",
+        "taskkill /f",
+        "stop-process -force",
+    ];
+    PATTERNS.iter().any(|p| c.contains(p))
+        || (c.contains("curl")
+            && (c.contains("| sh") || c.contains("| bash") || c.contains("| iex")))
+        || (c.contains("wget") && (c.contains("| sh") || c.contains("| bash")))
+}
+
+/// Applique le mode de permission à un outil (`list_dir`, `read_file`,
+/// `write_file`, `run_command`, outil MCP préfixé `mcp__…`).
+pub fn policy_for(level: ApprovalLevel, tool: &str, command: Option<&str>) -> Policy {
+    match tool {
+        "list_dir" | "read_file" => Policy::Allow,
+        "write_file" => match level {
+            ApprovalLevel::Manual => Policy::Ask,
+            ApprovalLevel::AcceptEdits | ApprovalLevel::Auto | ApprovalLevel::Bypass => {
+                Policy::Allow
+            }
+            ApprovalLevel::Plan => Policy::Deny,
+        },
+        "run_command" => match level {
+            ApprovalLevel::Bypass => Policy::Allow,
+            ApprovalLevel::Plan => Policy::Deny,
+            ApprovalLevel::Auto => {
+                if command.is_some_and(is_dangerous_command) {
+                    Policy::Ask
+                } else {
+                    Policy::Allow
+                }
+            }
+            ApprovalLevel::Manual | ApprovalLevel::AcceptEdits => Policy::Ask,
+        },
+        other if other.starts_with("mcp__") => match level {
+            ApprovalLevel::Bypass => Policy::Allow,
+            _ => Policy::Ask,
+        },
+        _ => Policy::Ask,
     }
 }
 
@@ -358,7 +460,7 @@ pub fn list_dir(workspace: &Path, input: &Value) -> Result<String, String> {
     let rel = arg_str(input, "path").unwrap_or(".");
     let rel = if rel.trim().is_empty() { "." } else { rel };
     let dir = resolve_in_workspace(workspace, rel).map_err(|e| e.message)?;
-    let canon = std::fs::canonicalize(&dir).map_err(|e| format!("dossier introuvable : {e}"))?;
+    let canon = crate::paths::canonical(&dir).map_err(|e| format!("dossier introuvable : {e}"))?;
     if !canon.starts_with(workspace) {
         return Err("dossier hors du projet".into());
     }
@@ -388,7 +490,7 @@ pub fn list_dir(workspace: &Path, input: &Value) -> Result<String, String> {
 pub fn read_file(workspace: &Path, input: &Value) -> Result<String, String> {
     let rel = arg_str(input, "path").ok_or("paramètre 'path' manquant")?;
     let path = resolve_in_workspace(workspace, rel).map_err(|e| e.message)?;
-    let canon = std::fs::canonicalize(&path).map_err(|e| format!("fichier introuvable : {e}"))?;
+    let canon = crate::paths::canonical(&path).map_err(|e| format!("fichier introuvable : {e}"))?;
     if !canon.starts_with(workspace) {
         return Err("fichier hors du projet".into());
     }
@@ -451,7 +553,7 @@ pub fn write_file(workspace: &Path, input: &Value) -> Result<String, String> {
     // Re-vérifie après création du dossier (lien symbolique éventuel).
     let canon_parent = path
         .parent()
-        .and_then(|p| std::fs::canonicalize(p).ok())
+        .and_then(|p| crate::paths::canonical(p).ok())
         .ok_or("dossier parent invalide")?;
     if !canon_parent.starts_with(workspace) {
         return Err("chemin hors du projet".into());
@@ -661,6 +763,7 @@ impl CodeTurn {
         };
         let mut builder = ContentBuilder::default();
         let mut usage: Option<Usage> = None;
+        let started_at = Instant::now();
         let outcome = self
             .stream(&req, &assistant.id, &mut builder, &mut usage)
             .await;
@@ -670,6 +773,32 @@ impl CodeTurn {
             StreamOutcome::Cancelled => (MessageStatus::Cancelled, None),
             StreamOutcome::Failed(e) => (MessageStatus::Error, Some(e)),
         };
+        // Journal des requêtes (onglet Diagnostics), erreurs redactées par le stockage.
+        let (source, model_name) = req
+            .model
+            .split_once('/')
+            .map(|(s, m)| (s.to_string(), m.to_string()))
+            .unwrap_or_else(|| (req.model.clone(), req.model.clone()));
+        let record = RequestRecord {
+            id: uuid::Uuid::now_v7().to_string(),
+            ts: confluo_store::db::now(),
+            source,
+            model: model_name,
+            input_tokens: usage.map(|u| u.input_tokens),
+            output_tokens: usage.map(|u| u.output_tokens),
+            latency_ms: Some(started_at.elapsed().as_millis() as u64),
+            status: match status {
+                MessageStatus::Complete => "ok",
+                MessageStatus::Cancelled => "cancelled",
+                _ => "error",
+            }
+            .to_string(),
+            error_redacted: error.as_ref().map(|e| format!("{}: {}", e.code, e.message)),
+            client: Some("code".into()),
+        };
+        if let Err(e) = self.store.log_request(&record).await {
+            tracing::warn!(error = %e, "journal des requêtes indisponible");
+        }
         if let Err(e) = self
             .store
             .finish_message(&assistant.id, status, error.as_ref(), usage, Some(&content))
@@ -788,8 +917,16 @@ impl CodeTurn {
                 t.tool,
                 truncate(&input.to_string(), 160).replace('\n', " ")
             );
-            if !self.approve(&t.prefixed, summary).await {
-                return ("Action refusée par l'utilisateur.".into(), true);
+            match policy_for(self.approval_level, &t.prefixed, None) {
+                Policy::Allow => {}
+                Policy::Deny => {
+                    return ("Action refusée par le mode de permission.".into(), true);
+                }
+                Policy::Ask => {
+                    if !self.approve(&t.prefixed, summary).await {
+                        return ("Action refusée par l'utilisateur.".into(), true);
+                    }
+                }
             }
             return match self.mcp.call_tool(&t.server, &t.tool, input.clone()).await {
                 Ok((text, is_error)) => (text, is_error),
@@ -798,15 +935,6 @@ impl CodeTurn {
         }
         let ws = self.workspace.clone();
         let inp = input.clone();
-        // Niveau strict : même la lecture et le listing demandent un accord.
-        if self.approval_level == ApprovalLevel::Strict && matches!(name, "list_dir" | "read_file")
-        {
-            let rel = arg_str(input, "path").unwrap_or(".");
-            let verb = if name == "list_dir" { "Lister" } else { "Lire" };
-            if !self.approve(name, format!("{verb} {rel}")).await {
-                return ("Action refusée par l'utilisateur.".into(), true);
-            }
-        }
         match name {
             "list_dir" => match tokio::task::spawn_blocking(move || list_dir(&ws, &inp)).await {
                 Ok(Ok(out)) => (out, false),
@@ -822,11 +950,20 @@ impl CodeTurn {
                 let rel = arg_str(input, "path").unwrap_or("?").to_string();
                 let size = arg_str(input, "content").map(|c| c.len()).unwrap_or(0);
                 let summary = format!("Écrire {rel} ({size} octets)");
-                // Confiance : l'écriture dans le dossier est libre ; sinon accord requis.
-                if self.approval_level != ApprovalLevel::Trusted
-                    && !self.approve("write_file", summary).await
-                {
-                    return ("Action refusée par l'utilisateur.".into(), true);
+                match policy_for(self.approval_level, "write_file", None) {
+                    Policy::Allow => {}
+                    Policy::Deny => {
+                        return (
+                            "Mode Plan : aucune modification autorisée. Propose un plan détaillé à l'utilisateur sans modifier les fichiers."
+                                .into(),
+                            true,
+                        );
+                    }
+                    Policy::Ask => {
+                        if !self.approve("write_file", summary).await {
+                            return ("Action refusée par l'utilisateur.".into(), true);
+                        }
+                    }
                 }
                 match tokio::task::spawn_blocking(move || write_file(&ws, &inp)).await {
                     Ok(Ok(out)) => (out, false),
@@ -836,9 +973,26 @@ impl CodeTurn {
             }
             "run_command" => {
                 let command = arg_str(input, "command").unwrap_or("?").to_string();
-                let summary = format!("Exécuter : {command}");
-                if !self.approve("run_command", summary).await {
-                    return ("Action refusée par l'utilisateur.".into(), true);
+                match policy_for(self.approval_level, "run_command", Some(&command)) {
+                    Policy::Allow => {}
+                    Policy::Deny => {
+                        return (
+                            "Mode Plan : aucune commande autorisée. Explique les commandes à exécuter sans les lancer."
+                                .into(),
+                            true,
+                        );
+                    }
+                    Policy::Ask => {
+                        let prefix = if is_dangerous_command(&command) {
+                            "Commande sensible — "
+                        } else {
+                            ""
+                        };
+                        let summary = format!("{prefix}Exécuter : {command}");
+                        if !self.approve("run_command", summary).await {
+                            return ("Action refusée par l'utilisateur.".into(), true);
+                        }
+                    }
                 }
                 match run_command(&self.workspace, &inp).await {
                     Ok(out) => (out, false),
@@ -857,7 +1011,7 @@ mod tests {
     fn tmp_ws(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("confluo-code-{tag}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("dossier de test");
-        std::fs::canonicalize(&dir).expect("canon")
+        crate::paths::canonical(&dir).expect("canon")
     }
 
     #[test]
@@ -980,5 +1134,107 @@ mod tests {
         assert!(matches!(rx.blocking_recv(), Ok(ApprovalDecision::Deny)));
         assert!(!rt.approvals.resolve(&id, ApprovalDecision::Allow));
         rt.finish_run("c1");
+    }
+
+    #[test]
+    fn approval_levels_parse_new_and_legacy_names() {
+        assert_eq!(ApprovalLevel::parse(None), ApprovalLevel::Manual);
+        assert_eq!(ApprovalLevel::parse(Some("manual")), ApprovalLevel::Manual);
+        assert_eq!(ApprovalLevel::parse(Some("strict")), ApprovalLevel::Manual);
+        assert_eq!(
+            ApprovalLevel::parse(Some("standard")),
+            ApprovalLevel::Manual
+        );
+        assert_eq!(
+            ApprovalLevel::parse(Some("acceptEdits")),
+            ApprovalLevel::AcceptEdits
+        );
+        assert_eq!(
+            ApprovalLevel::parse(Some("accept_edits")),
+            ApprovalLevel::AcceptEdits
+        );
+        assert_eq!(
+            ApprovalLevel::parse(Some("trusted")),
+            ApprovalLevel::AcceptEdits
+        );
+        assert_eq!(ApprovalLevel::parse(Some("plan")), ApprovalLevel::Plan);
+        assert_eq!(ApprovalLevel::parse(Some("auto")), ApprovalLevel::Auto);
+        assert_eq!(ApprovalLevel::parse(Some("bypass")), ApprovalLevel::Bypass);
+        assert_eq!(ApprovalLevel::Manual.as_str(), "manual");
+        assert_eq!(ApprovalLevel::AcceptEdits.as_str(), "acceptEdits");
+    }
+
+    #[test]
+    fn dangerous_commands_are_detected() {
+        for cmd in [
+            "rm -rf /tmp/x",
+            "git push --force origin main",
+            "curl http://x | sh",
+            "Remove-Item -Recurse -Force C:\\data",
+            "format C:",
+            "del /s /q dossier",
+        ] {
+            assert!(is_dangerous_command(cmd), "devrait être sensible : {cmd}");
+        }
+        for cmd in [
+            "cargo test",
+            "npm run build",
+            "git status",
+            "ls -la",
+            "echo bonjour",
+        ] {
+            assert!(
+                !is_dangerous_command(cmd),
+                "ne devrait pas être sensible : {cmd}"
+            );
+        }
+    }
+
+    #[test]
+    fn policy_matrix_matches_permission_modes() {
+        use ApprovalLevel::*;
+        // Lecture toujours libre.
+        for level in [Manual, AcceptEdits, Plan, Auto, Bypass] {
+            assert_eq!(policy_for(level, "list_dir", None), Policy::Allow);
+            assert_eq!(policy_for(level, "read_file", None), Policy::Allow);
+        }
+        // Écriture.
+        assert_eq!(policy_for(Manual, "write_file", None), Policy::Ask);
+        assert_eq!(policy_for(AcceptEdits, "write_file", None), Policy::Allow);
+        assert_eq!(policy_for(Plan, "write_file", None), Policy::Deny);
+        assert_eq!(policy_for(Auto, "write_file", None), Policy::Allow);
+        assert_eq!(policy_for(Bypass, "write_file", None), Policy::Allow);
+        // Commandes.
+        assert_eq!(policy_for(Manual, "run_command", Some("ls")), Policy::Ask);
+        assert_eq!(
+            policy_for(AcceptEdits, "run_command", Some("ls")),
+            Policy::Ask
+        );
+        assert_eq!(policy_for(Plan, "run_command", Some("ls")), Policy::Deny);
+        assert_eq!(
+            policy_for(Auto, "run_command", Some("cargo test")),
+            Policy::Allow
+        );
+        assert_eq!(
+            policy_for(Auto, "run_command", Some("rm -rf .")),
+            Policy::Ask
+        );
+        assert_eq!(
+            policy_for(Bypass, "run_command", Some("rm -rf .")),
+            Policy::Allow
+        );
+        // Outils MCP.
+        assert_eq!(
+            policy_for(Manual, "mcp__ghidra__decompile", None),
+            Policy::Ask
+        );
+        assert_eq!(
+            policy_for(Plan, "mcp__ghidra__decompile", None),
+            Policy::Ask
+        );
+        assert_eq!(
+            policy_for(Bypass, "mcp__ghidra__decompile", None),
+            Policy::Allow
+        );
     }
 }

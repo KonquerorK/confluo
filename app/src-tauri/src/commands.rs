@@ -571,6 +571,24 @@ pub async fn read_font_file(path: String) -> CmdResult<crate::fonts::FontFile> {
         .map_err(|e| CmdError::new("internal", e.to_string()))?
 }
 
+// ---------- Diagnostics (journal des requêtes) ----------
+
+/// Dernières requêtes (Chat, Code et passerelle locale), erreurs redactées.
+#[tauri::command]
+pub async fn list_requests(
+    state: S<'_>,
+    limit: Option<u32>,
+) -> CmdResult<Vec<confluo_store::RequestRecord>> {
+    Ok(state.store.list_requests(limit.unwrap_or(50)).await?)
+}
+
+/// Efface le journal des requêtes.
+#[tauri::command]
+pub async fn clear_requests(state: S<'_>) -> CmdResult<()> {
+    state.store.clear_requests().await?;
+    Ok(())
+}
+
 // ---------- Contexte du mode Code ----------
 
 /// Serveur MCP tel qu'affiché dans le panneau de contexte du mode Code.
@@ -618,7 +636,7 @@ pub async fn code_context(
     let ws_label = workspace.trim().to_string();
     let info = tokio::task::spawn_blocking(move || {
         let path = std::path::PathBuf::from(&ws_label);
-        let canon = std::fs::canonicalize(&path).ok();
+        let canon = crate::paths::canonical(&path).ok();
         let Some(canon) = canon.filter(|p| p.is_dir()) else {
             return CodeContextInfo {
                 workspace: ws_label,

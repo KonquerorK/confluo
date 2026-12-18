@@ -3,7 +3,7 @@ import { ArrowDown, PanelLeft, ShieldCheck, Volume2, VolumeX } from "lucide-reac
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, toAppError } from "@/lib/api";
-import type { ContentBlock, ConversationDetail, MessageNode, ModelEntry, ReasoningEffort } from "@/lib/contract";
+import type { ContentBlock, ConversationDetail, MessageNode, ReasoningEffort } from "@/lib/contract";
 import { keys, useConversation, useModels, useSettings } from "@/lib/queries";
 import { useUi, type StreamState } from "@/lib/store";
 import { formatPercent } from "@/lib/context";
@@ -15,7 +15,8 @@ import { ContextPanel, ContextRing, useContextUsage } from "./ContextPanel";
 import { EffortPicker } from "./EffortPicker";
 import { Logo } from "./Logo";
 import { MessageItem } from "./MessageItem";
-import { isLocal, ModelPicker } from "./ModelPicker";
+import { pickModel } from "@/lib/modelPick";
+import { ModelPicker } from "./ModelPicker";
 import { Onboarding } from "./Onboarding";
 import { Button } from "./ui/button";
 
@@ -29,17 +30,6 @@ function merge(node: MessageNode, s: StreamState | undefined): MessageNode {
       : node;
   }
   return { ...node, content: s.content };
-}
-
-/** Choisit le modèle effectif : sélection > conversation > défaut > premier disponible. */
-export function pickModel(
-  models: ModelEntry[],
-  candidates: (string | null | undefined)[],
-  privacyMode: boolean,
-): string | null {
-  const allowed = models.filter((m) => !privacyMode || isLocal(m));
-  for (const c of candidates) if (c && allowed.some((m) => m.id === c)) return c;
-  return allowed[0]?.id ?? null;
 }
 
 function appendToCache(detail: ConversationDetail | undefined, nodes: MessageNode[], leaf: string) {

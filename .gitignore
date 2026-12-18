@@ -15,8 +15,10 @@ app/src-tauri/gen/schemas/
 .DS_Store
 tmp_rovodev_*
 app/src-tauri/gen/
+image-erreur
 
 Confluo-test.exe
 
 # Captures d'audit locales (générées par app/scripts/ui-audit.mjs)
 screenshots/
+skills/

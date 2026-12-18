@@ -194,6 +194,7 @@ const pages = [
   { name: "models", url: "/?demo&settings=models", expect: ["Hubs", "Hugging Face", "ModelScope", "Ollama", "LM Studio", "Import local"] },
   { name: "mcp", url: "/?demo&settings=mcp", expect: ["Installés", "Catalogue", "Ajout manuel"] },
   { name: "integrations", url: "/?demo&settings=integrations", expect: ["Agents CLI", "API OpenAI", "Personnalisés", "Tester", "Fournisseur personnalisé"] },
+  { name: "diagnostics", url: "/?demo&settings=diagnostics", expect: ["Tester un fournisseur", "Effacer le journal", "Chat direct", "Passerelle locale", "Copier en curl"] },
   { name: "appearance-dark", url: "/?demo&settings=appearance", expect: ["Polices personnalisées", "Importer une police", "Taille du texte"] },
   { name: "appearance-light", url: "/?demo&settings=appearance&theme=light", expect: ["Polices personnalisées"] },
   { name: "voice", url: "/?demo&settings=voice", expect: ["Débit de lecture", "Tester"] },
@@ -205,6 +206,7 @@ const pages = [
   { name: "models-light", url: "/?demo&settings=models&theme=light", expect: ["Hubs", "Hugging Face", "ModelScope"] },
   { name: "mcp-light", url: "/?demo&settings=mcp&theme=light", expect: ["Installés", "Catalogue", "Ajout manuel"] },
   { name: "integrations-light", url: "/?demo&settings=integrations&theme=light", expect: ["Agents CLI", "API OpenAI", "Tester"] },
+  { name: "diagnostics-light", url: "/?demo&settings=diagnostics&theme=light", expect: ["Tester un fournisseur", "Copier en curl"] },
   { name: "voice-light", url: "/?demo&settings=voice&theme=light", expect: ["Débit de lecture", "Tester"] },
   { name: "minuit-light", url: "/?demo&settings=appearance&theme=light&palette=minuit", expect: ["Polices personnalisées"] },
   { name: "sable-dark", url: "/?demo&settings=appearance&palette=sable", expect: ["Polices personnalisées"] },
@@ -255,7 +257,7 @@ async function main() {
     await s.shot(`${OUT}/code-context.png`);
     return summarize(
       "code-context",
-      { expect: ["Contexte", "Niveau d'autorisation", "Fenêtre de contexte", "Instructions projet", "Fichiers inclus", "Outils MCP actifs"] },
+      { expect: ["Contexte", "Mode de permission", "Fenêtre de contexte", "Instructions projet", "Fichiers inclus", "Outils MCP actifs"] },
       a,
       [],
       s.errors.slice(0, 4),
@@ -279,7 +281,7 @@ async function main() {
     await s.shot(`${OUT}/code-context-light.png`);
     return summarize(
       "code-context-light",
-      { expect: ["Contexte", "Niveau d'autorisation", "Fenêtre de contexte", "Instructions projet", "Fichiers inclus", "Outils MCP actifs"] },
+      { expect: ["Contexte", "Mode de permission", "Fenêtre de contexte", "Instructions projet", "Fichiers inclus", "Outils MCP actifs"] },
       a,
       [],
       s.errors.slice(0, 4),

@@ -3,12 +3,9 @@ import { Brain, Check, ChevronsUpDown, Cloud, Eye, HardDrive, Wrench } from "luc
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ModelEntry } from "@/lib/contract";
+import { isLocal } from "@/lib/modelPick";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/overlay";
-
-export function isLocal(m: ModelEntry): boolean {
-  return m.kind !== "cloud";
-}
 
 function Badges({ m }: { m: ModelEntry }) {
   const { t } = useTranslation();

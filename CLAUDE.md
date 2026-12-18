@@ -44,3 +44,26 @@ Client desktop (Tauri 2) type Claude Desktop + Ollama : chat multi-modèles, ser
 - Les artifacts s'exécutent toujours dans une iframe sandboxée sans réseau.
 - Tauri **2.x** (crates.io propose 3.0-alpha : ne pas l'utiliser).
 - Gestionnaire de paquets JS : npm (pnpm/corepack absents de la machine de dev).
+
+## Ajouts v2 (pack skills/ — règles à respecter)
+
+### Nom et périmètre
+L'app s'appelle **Confluo** (nom de code historique : Hub). Deux modes séparés : **Chat** et **Code**.
+
+### Règles ajoutées
+- **Chat et Code sont strictement séparés** (features, stores, tables). Règle de lint : aucun import croisé (test `src/lib/architecture.test.ts`).
+- Identifiants techniques de modèle/provider = **slugs stables** ; jamais un libellé d'affichage (espaces, emoji, `:`) comme identifiant.
+- Une seule fonction de résolution des identifiants (clés `keyring`, URL, en-têtes) utilisée par tous les chemins.
+- Aucun message d'erreur qui fusionne plusieurs causes ; afficher statut + provider + modèle + hôte ; jamais de secret.
+- Chemins : normaliser (pas de préfixe `\?\`) avant affichage et avant de les passer aux outils (`app/src-tauri/src/paths.rs`).
+- UI : tokens uniquement (pas de couleur en dur), chaînes via i18n (fr par défaut, test de parité fr/en et de clés manquantes `src/i18n/i18n.test.ts`), animations via les motion tokens, `prefers-reduced-motion` respecté, contrastes AA vérifiés (`src/lib/appearance.test.ts`).
+- Dictée : capture audio native Rust ; ne pas dépendre de la reconnaissance vocale du navigateur.
+- "Retirer un modèle de Confluo" ne supprime jamais un fichier externe.
+
+### Modes de permission du mode Code
+`Manuel` (lecture libre, modifications/commandes/MCP demandent un accord) · `Accepter les modifs` (écriture libre, commandes/MCP demandent un accord) · `Plan` (aucune écriture/commande) · `Auto` (écriture et commandes libres sauf commandes dangereuses) · `Bypass` (tout autorisé, avertissement + confirmation).
+
+### Outils et références
+Skills du pack dans `skills/` (`hub-*`, `CLAUDE.append.md`, `UPDATE_PROMPT.md`), commandes `/confluo-audit`, `/confluo-fix-bugs`, `/confluo-redesign`, `/confluo-verify`, agents `bug-triager`, `design-reviewer`.
+Audit fonctionnel : `docs/audit/functional-matrix.md`, captures `docs/audit/after/`, références `docs/reference/claude-desktop/` (à fournir).
+Scripts de vérification navigateur : `npm --prefix app run audit` / `flows` (Edge headless via CDP, backend simulé).

@@ -713,6 +713,13 @@ impl Store {
         Ok(())
     }
 
+    pub async fn clear_requests(&self) -> Result<()> {
+        sqlx::query("DELETE FROM requests")
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     pub async fn list_requests(&self, limit: u32) -> Result<Vec<RequestRecord>> {
         let rows = sqlx::query(
             "SELECT id, ts, source, model, input_tokens, output_tokens, latency_ms, status, error_redacted, client \

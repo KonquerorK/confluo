@@ -71,7 +71,7 @@ fn resolve(workspace: &Path, rel: &str) -> Option<PathBuf> {
         return None;
     }
     let p = workspace.join(rel.trim());
-    let canon = std::fs::canonicalize(&p).ok()?;
+    let canon = crate::paths::canonical(&p).ok()?;
     if !canon.starts_with(workspace) {
         return None;
     }
@@ -215,7 +215,7 @@ mod tests {
     fn tmp_ws(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("confluo-ctx-{tag}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("dossier");
-        std::fs::canonicalize(&dir).expect("canon")
+        crate::paths::canonical(&dir).expect("canon")
     }
 
     #[test]

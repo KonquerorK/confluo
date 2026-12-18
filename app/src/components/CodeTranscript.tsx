@@ -21,11 +21,12 @@ import type { TFunction } from "i18next";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { MessageNode, Usage } from "@/lib/contract";
+import { splitUserContent } from "@/lib/attachments";
 import { hasOpenFence } from "@/lib/files";
 import { useSmoothText } from "@/lib/hooks";
 import { cn, formatDuration } from "@/lib/utils";
+import { FileCard } from "./FileCard";
 import { Markdown } from "./Markdown";
-import { MessageItem } from "./MessageItem";
 
 export interface ToolStep {
   id: string;
@@ -488,18 +489,26 @@ export function CodeTranscript({
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 py-6">
       {items.map((item) => {
         switch (item.kind) {
-          case "user":
+          case "user": {
+            // Bulle utilisateur propre au mode Code (aucun import depuis le chat).
+            const parts = splitUserContent(item.node.content);
             return (
-              <MessageItem
-                key={item.key}
-                node={item.node}
-                streaming={false}
-                sibling={{ index: 0, count: 1 }}
-                busy={busy}
-                onPrev={() => {}}
-                onNext={() => {}}
-              />
+              <div key={item.key} className="cf-enter flex flex-col items-end gap-1" data-role="user">
+                {parts.attachments.length ? (
+                  <div className="flex w-full max-w-[85%] flex-wrap justify-end gap-1.5">
+                    {parts.attachments.map((b, i) => (
+                      <FileCard key={i} block={b} />
+                    ))}
+                  </div>
+                ) : null}
+                {parts.text ? (
+                  <div className="max-w-[85%] rounded-[var(--radius)] border border-border bg-surface-2 px-3 py-2 text-[0.95rem] whitespace-pre-wrap">
+                    {parts.text}
+                  </div>
+                ) : null}
+              </div>
             );
+          }
           case "thinking":
             return (
               <div key={item.key} data-role="assistant">

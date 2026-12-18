@@ -26,6 +26,7 @@ export type SettingsTab =
   | "appearance"
   | "server"
   | "integrations"
+  | "diagnostics"
   | "privacy";
 
 interface UiState {

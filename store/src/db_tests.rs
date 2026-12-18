@@ -290,6 +290,8 @@ async fn request_log_is_redacted_and_summarized() {
         (sum[0].requests, sum[0].input_tokens, sum[0].output_tokens),
         (3, 30, 15)
     );
+    s.clear_requests().await.expect("clear");
+    assert!(s.list_requests(10).await.expect("list").is_empty());
 }
 
 #[tokio::test]

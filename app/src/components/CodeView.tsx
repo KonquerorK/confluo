@@ -24,12 +24,12 @@ import type { ApprovalLevel, CodeApprovalRequest, ConversationDetail, MessageNod
 import { keys, useConversation, useModels, useSettings } from "@/lib/queries";
 import { useUi, type StreamState } from "@/lib/store";
 import { activePath } from "@/lib/tree";
-import { cn } from "@/lib/utils";
+import { cleanWindowsPath, cn } from "@/lib/utils";
 import { CodeContextPanel } from "./CodeContextPanel";
 import { CodeTranscript } from "./CodeTranscript";
 import { Composer } from "./Composer";
-import { isLocal, ModelPicker } from "./ModelPicker";
-import { pickModel } from "./ChatView";
+import { isLocal, pickModel } from "@/lib/modelPick";
+import { ModelPicker } from "./ModelPicker";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
@@ -54,12 +54,24 @@ function loadFilesByWorkspace(): Record<string, string[]> {
   }
 }
 
+const LEVEL_ALIASES: Record<string, ApprovalLevel> = {
+  manual: "manual",
+  strict: "manual",
+  standard: "manual",
+  acceptEdits: "acceptEdits",
+  "accept-edits": "acceptEdits",
+  accept_edits: "acceptEdits",
+  trusted: "acceptEdits",
+  plan: "plan",
+  auto: "auto",
+  bypass: "bypass",
+};
+
 function loadApprovalLevel(): ApprovalLevel {
   try {
-    const raw = localStorage.getItem(APPROVAL_KEY);
-    return raw === "strict" || raw === "trusted" ? raw : "standard";
+    return LEVEL_ALIASES[localStorage.getItem(APPROVAL_KEY) ?? ""] ?? "manual";
   } catch {
-    return "standard";
+    return "manual";
   }
 }
 
@@ -75,7 +87,7 @@ function merge(node: MessageNode, s: StreamState | undefined): MessageNode {
 
 function workspaceOf(tags: string[]): string | null {
   const t = tags.find((x) => x.startsWith("ws:"));
-  return t ? t.slice(3) : null;
+  return t ? cleanWindowsPath(t.slice(3)) : null;
 }
 
 /** Nom du dossier de travail (dernier segment du chemin). */

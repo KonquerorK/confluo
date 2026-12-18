@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Blocks, Cable, Check, Copy, HardDrive, KeyRound, Monitor, Moon, Palette, Plug, Server, Shield, SlidersHorizontal, Sun, Trash2, Upload, Volume2 } from "lucide-react";
+import { Activity, Blocks, Cable, Check, Copy, HardDrive, KeyRound, Monitor, Moon, Palette, Plug, Server, Shield, SlidersHorizontal, Sun, Trash2, Upload, Volume2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, toAppError } from "@/lib/api";
@@ -34,6 +34,7 @@ import { Field, Input, Select } from "../ui/input";
 import { Dialog, DialogContent, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/overlay";
 import { CustomPalettes } from "./CustomPalettes";
 import { ModelsTab } from "./ModelsTab";
+import { DiagnosticsTab } from "./DiagnosticsTab";
 import { IntegrationsTab } from "./IntegrationsTab";
 import { McpTab } from "./McpTab";
 import { ProvidersTab } from "./ProvidersTab";
@@ -529,6 +530,7 @@ const TABS: { id: SettingsTab; icon: ReactNode }[] = [
   { id: "appearance", icon: <Palette /> },
   { id: "server", icon: <Server /> },
   { id: "integrations", icon: <Blocks /> },
+  { id: "diagnostics", icon: <Activity /> },
   { id: "privacy", icon: <Shield /> },
 ];
 
@@ -592,6 +594,9 @@ export function SettingsDialog() {
                 </TabsContent>
                 <TabsContent value="integrations">
                   <IntegrationsTab />
+                </TabsContent>
+                <TabsContent value="diagnostics">
+                  <DiagnosticsTab />
                 </TabsContent>
                 <TabsContent value="voice">
                   <VoiceTab s={settings} update={update} />

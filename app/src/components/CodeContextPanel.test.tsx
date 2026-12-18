@@ -19,7 +19,7 @@ function Harness({
   onRemove: (p: string) => void;
   onLevel: (l: ApprovalLevel) => void;
 }) {
-  const [level, setLevel] = useState<ApprovalLevel>("standard");
+  const [level, setLevel] = useState<ApprovalLevel>("manual");
   return (
     <CodeContextPanel
       workspace={"C:\\projet"}
@@ -86,9 +86,33 @@ describe("CodeContextPanel", () => {
     await user.click(screen.getByRole("button", { name: "Retirer src/lib.rs" }));
     expect(onRemove).toHaveBeenCalledWith("src/lib.rs");
 
-    await user.click(screen.getByRole("button", { name: "Strict" }));
-    expect(onLevel).toHaveBeenCalledWith("strict");
-    expect(screen.getByRole("button", { name: "Strict" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText(/Chaque outil demande votre accord/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Plan" }));
+    expect(onLevel).toHaveBeenCalledWith("plan");
+    expect(screen.getByRole("button", { name: "Plan" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/Aucune écriture ni commande/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Accepter les modifs" }));
+    expect(onLevel).toHaveBeenCalledWith("acceptEdits");
+    expect(screen.getByText(/Écriture libre dans le dossier/)).toBeInTheDocument();
+  });
+
+  it("demande confirmation avant d'activer le mode Bypass", { timeout: 20_000 }, async () => {
+    const user = userEvent.setup();
+    const onLevel = vi.fn();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+    renderPanel(vi.fn(), vi.fn(), onLevel);
+    await screen.findByText("AGENTS.md");
+
+    await user.click(screen.getByRole("button", { name: "Bypass" }));
+    expect(confirm).toHaveBeenCalled();
+    expect(onLevel).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Bypass" })).toHaveAttribute("aria-pressed", "false");
+
+    confirm.mockReturnValueOnce(true);
+    await user.click(screen.getByRole("button", { name: "Bypass" }));
+    expect(onLevel).toHaveBeenCalledWith("bypass");
+    expect(screen.getByRole("button", { name: "Bypass" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/Tout est autorisé sans demande/)).toBeInTheDocument();
+    confirm.mockRestore();
   });
 });

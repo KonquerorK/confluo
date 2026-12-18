@@ -40,6 +40,9 @@ export const ACCENTS = [
   "#d6409f",
 ];
 
+/** Couleur noire de repli pour les champs `<input type="color">`. */
+export const COLOR_INPUT_FALLBACK = "#000000";
+
 export interface PaletteOption {
   id: string;
   /** Aperçu : [fond, surface, ton 2, ton 3] en sombre puis en clair. */

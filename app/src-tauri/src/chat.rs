@@ -5,10 +5,11 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use confluo_core::model_ref::ModelRef;
 use confluo_core::router::Router;
 use confluo_core::tool_accumulator::ToolCallAccumulator;
 use confluo_core::{ChatChunk, ChatRequest, ContentBlock, Message, ReasoningEffort, Role, Usage};
-use confluo_store::{ApiError, MessageNode, MessageStatus, Store};
+use confluo_store::{ApiError, MessageNode, MessageStatus, RequestRecord, Store};
 use futures::StreamExt;
 use serde::Serialize;
 use tokio_util::sync::CancellationToken;
@@ -143,15 +144,46 @@ enum Outcome {
 
 impl Generation {
     pub async fn run(self) {
+        let started_at = Instant::now();
         let mut builder = ContentBuilder::default();
         let mut usage: Option<Usage> = None;
-        let outcome = self.stream_into(&mut builder, &mut usage).await;
+        let (outcome, resolved) = self.stream_into(&mut builder, &mut usage).await;
         let content = builder.finish();
         let (status, error) = match outcome {
             Outcome::Complete => (MessageStatus::Complete, None),
             Outcome::Cancelled => (MessageStatus::Cancelled, None),
             Outcome::Failed(e) => (MessageStatus::Error, Some(e)),
         };
+        // Journal des requêtes (onglet Diagnostics) : source/modèle résolus,
+        // latence, jetons, statut et erreur redactée par le stockage.
+        let (source, model_name) = resolved
+            .map(|r| (r.source, r.model))
+            .or_else(|| {
+                self.model
+                    .split_once('/')
+                    .map(|(s, m)| (s.to_string(), m.to_string()))
+            })
+            .unwrap_or_else(|| (self.model.clone(), self.model.clone()));
+        let record = RequestRecord {
+            id: uuid::Uuid::now_v7().to_string(),
+            ts: confluo_store::db::now(),
+            source,
+            model: model_name,
+            input_tokens: usage.map(|u| u.input_tokens),
+            output_tokens: usage.map(|u| u.output_tokens),
+            latency_ms: Some(started_at.elapsed().as_millis() as u64),
+            status: match status {
+                MessageStatus::Complete => "ok",
+                MessageStatus::Cancelled => "cancelled",
+                _ => "error",
+            }
+            .to_string(),
+            error_redacted: error.as_ref().map(|e| format!("{}: {}", e.code, e.message)),
+            client: Some("chat".into()),
+        };
+        if let Err(e) = self.store.log_request(&record).await {
+            tracing::warn!(error = %e, "journal des requêtes indisponible");
+        }
         if let Err(e) = self
             .store
             .finish_message(
@@ -179,14 +211,17 @@ impl Generation {
         &self,
         builder: &mut ContentBuilder,
         usage: &mut Option<Usage>,
-    ) -> Outcome {
+    ) -> (Outcome, Option<ModelRef>) {
         let path = match self.store.path_to(&self.parent_id).await {
             Ok(p) => p,
             Err(e) => {
-                return Outcome::Failed(ApiError {
-                    code: "internal".into(),
-                    message: e.to_string(),
-                });
+                return (
+                    Outcome::Failed(ApiError {
+                        code: "internal".into(),
+                        message: e.to_string(),
+                    }),
+                    None,
+                );
             }
         };
         let (system, messages) = history(&path);
@@ -199,24 +234,24 @@ impl Generation {
         };
         let started = tokio::select! {
             biased;
-            () = self.cancel.cancelled() => return Outcome::Cancelled,
+            () = self.cancel.cancelled() => return (Outcome::Cancelled, None),
             r = self.router.chat_stream(req) => r,
         };
         let (resolved, mut stream) = match started {
             Ok(s) => s,
-            Err(e) => return Outcome::Failed(ApiError::from(&e)),
+            Err(e) => return (Outcome::Failed(ApiError::from(&e)), None),
         };
         tracing::debug!(model = %resolved, message = %self.message_id, "génération démarrée");
         let mut last_save = Instant::now();
         loop {
             let item = tokio::select! {
                 biased;
-                () = self.cancel.cancelled() => return Outcome::Cancelled,
+                () = self.cancel.cancelled() => return (Outcome::Cancelled, Some(resolved)),
                 item = stream.next() => item,
             };
             match item {
-                None => return Outcome::Complete,
-                Some(Err(e)) => return Outcome::Failed(ApiError::from(&e)),
+                None => return (Outcome::Complete, Some(resolved)),
+                Some(Err(e)) => return (Outcome::Failed(ApiError::from(&e)), Some(resolved)),
                 Some(Ok(chunk)) => {
                     builder.push(&chunk);
                     if let ChatChunk::Usage { usage: u } = &chunk {

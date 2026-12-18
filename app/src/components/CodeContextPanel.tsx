@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
-const LEVELS: ApprovalLevel[] = ["strict", "standard", "trusted"];
+const LEVELS: ApprovalLevel[] = ["manual", "acceptEdits", "plan", "auto", "bypass"];
 
 export interface CodeContextPanelProps {
   workspace: string;
@@ -124,22 +124,27 @@ export function CodeContextPanel({
         <h3 className="flex items-center gap-1.5 text-[0.68rem] font-semibold tracking-wider text-faint uppercase">
           <ShieldCheck className="size-3" /> {t("code.context.approval")}
         </h3>
-        <div role="group" aria-label={t("code.context.approval")} className="flex rounded-[var(--radius)] border border-border bg-bg p-0.5">
+        <div role="group" aria-label={t("code.context.approval")} className="flex flex-wrap gap-1">
           {LEVELS.map((l) => (
             <button
               key={l}
               type="button"
               aria-pressed={approvalLevel === l}
-              onClick={() => onApprovalLevel(l)}
+              onClick={() => {
+                if (l === "bypass" && approvalLevel !== "bypass" && !window.confirm(t("code.context.bypassConfirm"))) {
+                  return;
+                }
+                onApprovalLevel(l);
+              }}
               className={cn(
-                "cf-press flex-1 rounded px-1.5 py-1 text-[0.72rem] transition-colors",
+                "cf-press rounded-[var(--radius)] border px-2 py-1 text-[0.72rem] transition-colors",
                 approvalLevel === l
-                  ? l === "trusted"
-                    ? "bg-warn/15 text-warn"
-                    : l === "strict"
-                      ? "bg-accent-soft text-accent-text"
-                      : "bg-surface-2 text-fg"
-                  : "text-muted hover:text-fg",
+                  ? l === "bypass"
+                    ? "border-danger/40 bg-danger/15 text-danger"
+                    : l === "plan"
+                      ? "border-accent/40 bg-accent-soft text-accent-text"
+                      : "border-border-strong bg-surface-2 text-fg"
+                  : "border-border text-muted hover:text-fg",
               )}
             >
               {t(`code.context.levels.${l}`)}

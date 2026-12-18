@@ -407,7 +407,7 @@ fn sanitize_id(stem: &str) -> String {
 }
 
 fn build_model(path: &Path, meta: &GgufMeta, id: String) -> Result<LocalModel, String> {
-    let canon = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let canon = crate::paths::canonical(path).unwrap_or_else(|_| path.to_path_buf());
     let size_bytes = std::fs::metadata(&canon)
         .map_err(|e| format!("accès au fichier impossible : {e}"))?
         .len();
@@ -615,10 +615,14 @@ pub struct LocalEngine {
 impl LocalEngine {
     pub fn load(data_dir: &Path) -> Self {
         let models_path = data_dir.join("local_models.json");
-        let models: Vec<LocalModel> = std::fs::read_to_string(&models_path)
+        let mut models: Vec<LocalModel> = std::fs::read_to_string(&models_path)
             .ok()
             .and_then(|raw| serde_json::from_str(&raw).ok())
             .unwrap_or_default();
+        // Normalise les chemins enregistrés avant la suppression du préfixe `\\?\`.
+        for m in &mut models {
+            m.path = crate::paths::clean_str(&m.path);
+        }
         Self {
             data_dir: data_dir.to_path_buf(),
             models_path,
@@ -685,7 +689,7 @@ impl LocalEngine {
     /// Ajoute ou met à jour un modèle depuis un fichier (erreurs explicites).
     fn upsert_file(&self, path: &Path) -> Result<LocalModel, String> {
         let meta = parse_gguf(path)?;
-        let canon = std::fs::canonicalize(path).map_err(|e| format!("chemin invalide : {e}"))?;
+        let canon = crate::paths::canonical(path).map_err(|e| format!("chemin invalide : {e}"))?;
         let canon_s = canon.display().to_string();
         let mut models = self
             .models
@@ -771,7 +775,7 @@ impl LocalEngine {
     pub fn scan_dirs(&self, dirs: &[PathBuf]) -> Vec<LocalModel> {
         let mut added = Vec::new();
         for file in collect_gguf(dirs) {
-            let canon = std::fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
+            let canon = crate::paths::canonical(&file).unwrap_or_else(|_| file.clone());
             let canon_s = canon.display().to_string();
             let known = self
                 .models

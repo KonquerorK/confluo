@@ -13,6 +13,7 @@ pub mod hub;
 pub mod integrations;
 pub mod local;
 pub mod mcp;
+pub mod paths;
 pub mod rovodev;
 pub mod sessions;
 pub mod state;
@@ -171,6 +172,8 @@ pub fn run() {
             commands::tts_speak,
             commands::tts_stop,
             commands::code_context,
+            commands::list_requests,
+            commands::clear_requests,
             commands::read_font_file,
             commands::test_integration,
             commands::test_openai_endpoint,

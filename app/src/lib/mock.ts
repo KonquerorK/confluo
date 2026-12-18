@@ -19,6 +19,7 @@ import type {
   LocalModel,
   HubDownloadView,
   HubSource,
+  RequestRecord,
 } from "./contract";
 import { activePath } from "./tree";
 
@@ -80,6 +81,8 @@ interface State {
   rovo: RovoStatus;
   /** Modèles locaux simulés. */
   locals: LocalModel[];
+  /** Journal des requêtes simulé (onglet Diagnostics). */
+  requests: RequestRecord[];
 }
 
 function freshState(): State {
@@ -144,6 +147,32 @@ function freshState(): State {
       ["free-pi", { id: "free-pi", configPath: "~/.free-pi/agent/models.json", detected: true, configured: false }],
       ["pi", { id: "pi", configPath: "~/.pi/agent/models.json", detected: false, configured: false }],
     ]),
+    requests: [
+      {
+        id: "req_1",
+        ts: new Date(Date.now() - 180_000).toISOString(),
+        source: "demo",
+        model: "confluo-demo",
+        inputTokens: 412,
+        outputTokens: 268,
+        latencyMs: 1240,
+        status: "ok",
+        errorRedacted: null,
+        client: "chat",
+      },
+      {
+        id: "req_2",
+        ts: new Date(Date.now() - 60_000).toISOString(),
+        source: "demo",
+        model: "confluo-demo",
+        inputTokens: 120,
+        outputTokens: null,
+        latencyMs: 320,
+        status: "error",
+        errorRedacted: "auth: 401 clé refusée (clé masquée) sur api.exemple.test",
+        client: "gateway",
+      },
+    ],
   };
 }
 
@@ -553,6 +582,15 @@ const impl: Impl = {
     return "cfl_" + [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
   },
   list_integrations: () => [...state.integrations.values()].map((i) => ({ ...i })),
+  list_requests: ({ limit }) =>
+    [...state.requests]
+      .sort((a, b) => b.ts.localeCompare(a.ts))
+      .slice(0, limit ?? 50)
+      .map((r) => ({ ...r })),
+  clear_requests: () => {
+    state.requests = [];
+    return null;
+  },
   rovodev_status: () => structuredClone(state.rovo),
   configure_rovodev_mcp: ({ command }) => {
     const cmd = command?.trim() || "confluo";

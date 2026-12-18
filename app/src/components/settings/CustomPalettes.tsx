@@ -7,19 +7,20 @@ import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  ACCENTS,
   applyAppearance,
   customPalettePreview,
   DEFAULT_PALETTE,
   deriveCustomPalette,
   isHexColor,
   newCustomPaletteId,
+  COLOR_INPUT_FALLBACK,
 } from "@/lib/appearance";
 import type { AppearanceSettings, CustomPalette } from "@/lib/contract";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 
-const SUGGESTIONS = ["#3e8ef7", "#8e6cf0", "#3fb67a", "#e9a23b", "#d6409f", "#12a594"];
 const MAX_PALETTES = 24;
 
 function isLightTheme(): boolean {
@@ -68,7 +69,7 @@ export function CustomPalettes({
     setDraft({
       id: newCustomPaletteId(list),
       name: "",
-      colors: [isHexColor(a.accent) ? a.accent : "#3e8ef7"],
+      colors: [isHexColor(a.accent) ? a.accent : ACCENTS[5]!],
     });
 
   const startEdit = (p: CustomPalette) => setDraft({ ...p, colors: [...p.colors] });
@@ -82,7 +83,7 @@ export function CustomPalettes({
     setDraft((d) => {
       if (!d || d.colors.length >= 3) return d;
       const used = new Set(d.colors.map((c) => c.toLowerCase()));
-      const next = SUGGESTIONS.find((c) => !used.has(c)) ?? "#3e8ef7";
+      const next = ACCENTS.find((c) => !used.has(c)) ?? ACCENTS[5]!;
       return { ...d, colors: [...d.colors, next] };
     });
 
@@ -212,7 +213,7 @@ export function CustomPalettes({
                     >
                       <input
                         type="color"
-                        value={isHexColor(c) ? c : "#000000"}
+                        value={isHexColor(c) ? c : COLOR_INPUT_FALLBACK}
                         onChange={(e) => setColor(i, e.target.value)}
                         aria-label={t(i === 0 ? "appearance.customColorPrimary" : i === 1 ? "appearance.customColorSecondary" : "appearance.customColorThird")}
                         className="absolute inset-0 cursor-pointer opacity-0"

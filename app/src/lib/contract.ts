@@ -276,8 +276,8 @@ export interface McpServerView extends McpServerConfig {
 
 export type CodeApprovalDecision = "allow" | "always" | "deny";
 
-/** Niveau d'autorisation des outils du mode Code. */
-export type ApprovalLevel = "strict" | "standard" | "trusted";
+/** Mode de permission des outils du mode Code (vocabulaire Claude Desktop). */
+export type ApprovalLevel = "manual" | "acceptEdits" | "plan" | "auto" | "bypass";
 
 /** Fichier du contexte du mode Code (instruction projet ou fichier inclus). */
 export interface ContextFile {
@@ -302,6 +302,20 @@ export interface CodeContextInfo {
   instructions: ContextFile[];
   files: ContextFile[];
   mcpServers: McpContextServer[];
+}
+
+/** Requête journalisée (onglet Diagnostics) — jamais de prompt ni de clé. */
+export interface RequestRecord {
+  id: string;
+  ts: string;
+  source: string;
+  model: string;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  latencyMs: number | null;
+  status: string;
+  errorRedacted: string | null;
+  client: string | null;
 }
 
 export interface CodeApprovalRequest {
@@ -474,6 +488,9 @@ export interface Commands {
   /** Renvoie le nouveau token UNE seule fois pour affichage/copie. */
   regenerate_server_token: [Record<string, never>, string];
   list_integrations: [Record<string, never>, IntegrationInfo[]];
+  /** Journal des dernières requêtes (Chat, Code, passerelle locale). */
+  list_requests: [{ limit?: number | null }, RequestRecord[]];
+  clear_requests: [Record<string, never>, null];
   /** Écrit le fournisseur `confluo` dans la config du client (sauvegarde .bak). */
   configure_integration: [{ id: string }, IntegrationInfo];
   /** Teste une intégration (client CLI auto-configuré ou Rovo Dev). */
