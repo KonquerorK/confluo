@@ -1,50 +1,43 @@
 ---
 name: hub-chat-ui
-description: Interface de chat de Hub, très proche de Claude Desktop : sidebar, streaming, Markdown/LaTeX/code, arbre de versions des messages, raisonnement repliable, pièces jointes, Projects, Artifacts sandboxés, sélecteur de modèle groupé par source, comparaison côte à côte, fenêtre rapide, palette de commandes, i18n fr/en. À utiliser pour tout travail sur le frontend React/TypeScript de Hub, l'état des conversations, le rendu des messages ou les artifacts, en complément de frontend-design.
+description: Comportement de l'interface de chat de Confluo (hors visuel, voir hub-design-system) : sidebar, streaming, rendu Markdown/LaTeX/code, arbre de versions, raisonnement repliable, pièces jointes, Projects, Artifacts sandboxés, sélecteur de modèle, comparaison côte à côte, séparation stricte Chat/Code. À utiliser pour la logique et l'état du frontend de conversation, le rendu des messages et les artifacts.
 ---
 
-# UI de chat (parité Claude Desktop)
+# UI de chat (v2)
 
-Combiner avec `frontend-design` : identité visuelle sobre et dense, **pas** de template générique. Thème clair/sombre via tokens CSS.
+Le **visuel** (typographie, couleurs, espacements, mouvement) est défini par `hub-design-system`, `hub-theming` et `hub-composer`. Ce skill couvre le comportement.
 
-## Architecture frontend
-- React + TypeScript strict, Vite, Tailwind, shadcn/ui.
-- **Zustand** : état UI (panneaux, brouillons, sélection). **TanStack Query** : données venant de Rust (conversations, modèles, providers).
-- Le streaming arrive par **événements Tauri** (ou canal) : un événement par chunk avec `conversation_id`, `message_id`, `delta`. Appliquer les deltas dans un tampon et rafraîchir l'UI par `requestAnimationFrame` (pas un setState par token).
-- Tout texte passe par l'i18n (fr par défaut, en).
+## Séparation stricte Chat / Code
+- Deux **modes** distincts : routes, stores, tables SQLite et composants **séparés** (`chat_*` et `code_*`). Partagé uniquement : providers, modèles, thèmes, réglages, composants de rendu bas niveau (Markdown, code).
+- Le chat n'affiche **aucun** composant du mode Code (cartes d'outils de fichiers, diff, permissions de dossier) ; le mode Code n'affiche ni Projects ni artifacts de chat.
+- Bascule via le contrôle segmenté de la sidebar ; chaque mode garde son état (dernière conversation/session, brouillon, position de défilement). Une génération en cours dans un mode continue si on change de mode.
+- Test automatisé : aucun import croisé entre `features/chat` et `features/code` (règle de lint), et test d'intégration qui vérifie l'absence des composants de l'autre mode.
 
-## Modèle de données des messages : arbre
-Chaque message a `parent_id` ; une conversation est un **arbre**, la vue affiche une branche. Éditer un message ou régénérer crée un frère ; navigation `< 2/3 >`. La branche active est mémorisée par nœud. Persistance SQLite côté Rust.
+## Streaming et état
+- Flux par **Channel Tauri** (ou événements enregistrés avant l'invocation) ; un événement typé par chunk (`Started | Delta | Reasoning | ToolCall | Error | Finished`). Voir `hub-bugfix-playbook` pour les pièges d'annulation.
+- Les deltas sont mis en tampon et appliqués par `requestAnimationFrame` ; jamais un `setState` par token.
+- Jeton d'annulation **neuf par génération**.
+- Auto-scroll intelligent (suit le flux sauf si l'utilisateur a remonté ; bouton "↓ Nouveau contenu").
 
-## Rendu
-- Markdown (GFM), LaTeX (KaTeX), tableaux, blocs de code avec coloration, bouton copier, Mermaid.
-- **Raisonnement** : bloc repliable "Réflexion", fermé par défaut après la fin, durée affichée.
-- **Tool calls** : cartes repliables (serveur, outil, arguments, résultat), statut en cours/ok/erreur.
-- Sanitiser tout HTML ; **jamais** `dangerouslySetInnerHTML` sur du contenu de modèle sans sanitation stricte.
-- Auto-scroll intelligent : suit le flux sauf si l'utilisateur a remonté.
+## Messages
+- **Arbre** (`parent_id`) : éditer/régénérer crée un frère, navigation `< 2/3 >`, branche active mémorisée.
+- Rendu : Markdown GFM, KaTeX, tableaux, code avec copier, Mermaid ; HTML toujours sanitisé.
+- Raisonnement : bloc repliable "Réflexion" (voir `hub-code-mode` pour l'animation), durée affichée.
+- Appels d'outils MCP : lignes repliables (serveur, outil, arguments, résultat, statut).
+- Changement de modèle en cours de conversation autorisé et indiqué dans le fil.
 
-## Zone de saisie
-- Sélecteur de modèle intégré, regroupé **Cloud / Local**, avec badges (vision, tools, reasoning) et état (chargé / à charger / téléchargement).
-- Pièces jointes : glisser-déposer, coller une capture, images/PDF/texte ; vignettes, suppression ; extraction côté Rust. Désactiver ce que le modèle ne supporte pas, avec explication.
-- Raccourcis : Entrée/Maj+Entrée configurable, Échap = stop, Ctrl+K palette de commandes.
-- Changer de modèle **en cours de conversation** : autorisé, indiqué dans l'historique ("modèle changé").
+## Titres automatiques
+Après la première réponse, générer un titre court (3–6 mots) via un modèle léger configurable ou, à défaut, les premiers mots nettoyés ; modifiable ; jamais "hello" brut sans traitement.
 
-## Comparaison côte à côte
-2 ou 3 colonnes, même prompt, streaming parallèle, métriques par colonne (latence au premier token, tokens/s, coût estimé), "utiliser cette réponse" pour continuer la conversation avec l'une.
-
-## Projects
-Instructions personnalisées + fichiers de connaissance. Les conversations du projet héritent des instructions ; les fichiers sont inclus selon la stratégie (contexte direct si petit, sinon RAG en phase 4).
-
-## Artifacts (sécurité critique)
-- Panneau latéral pour code, HTML, SVG, Mermaid, documents ; versions, copier, télécharger.
-- Aperçu dans une **iframe `sandbox`** (sans `allow-same-origin`), chargée depuis une origine distincte ou `srcdoc`, avec **CSP stricte** (`default-src 'none'`, pas de réseau, pas d'accès à l'API Tauri). Communication uniquement par `postMessage` validé.
-- Le code généré par un modèle est **non fiable** : aucune route vers le système de fichiers ni les commandes Tauri.
-
-## Fenêtre rapide et système
-Fenêtre légère ouverte par raccourci global, historique commun avec l'app principale, fermeture sur Échap. Icône système, démarrage minimisé.
+## Projects, Artifacts, comparaison
+- Projects : instructions + fichiers, hérités par les conversations du projet.
+- Artifacts : panneau latéral, aperçu en **iframe `sandbox`** sans `allow-same-origin`, CSP stricte, sans réseau ni accès à Tauri, `postMessage` validé.
+- Comparaison 2–3 modèles : colonnes en streaming parallèle, métriques (premier token, tokens/s), "continuer avec cette réponse".
 
 ## États à ne pas oublier
-Aucun modèle configuré (onboarding : ajouter une clé ou télécharger un modèle), téléchargement en cours, modèle en chargement (barre de progression, pas un spinner infini), VRAM insuffisante, provider hors ligne, quota dépassé, mode confidentialité actif (badge visible).
+Aucun modèle configuré (onboarding), téléchargement en cours, modèle en chargement (progression), VRAM insuffisante, provider hors ligne, quota, mode confidentialité actif. Chaque erreur : message humain + détail repliable + action.
 
-## Vérification
-Après chaque écran : lancer l'app et contrôler avec **tauri-mcp-cli** (capture, interaction, streaming réel avec un faux provider). Tests composants pour le rendu Markdown et l'arbre de versions.
+## v3 : compléments
+- **Primitives de chat** : évaluer `assistant-ui` (fil, composer, actions, branches, interfaces d'outils) par un spike, derrière une couche d'adaptation vers le store SQLite existant ; repli shadcn + Cilo (`message`, `message-scroller`) — voir `hub-external-skills`.
+- **Mise en page** : une colonne centrale unique partagée par le fil et le composer ; panneaux en cartes flottantes — voir `hub-design-system` et `hub-code-panel`.
+- **Mouvement et icônes** : voir `hub-motion-reactivity` (icônes Phosphor, micro-interactions, performance).
