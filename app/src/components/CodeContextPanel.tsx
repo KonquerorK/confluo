@@ -38,6 +38,8 @@ export interface CodeContextPanelProps {
   approvalLevel: ApprovalLevel;
   onApprovalLevel: (level: ApprovalLevel) => void;
   onClose: () => void;
+  /** Rend uniquement le contenu, sans cadre latéral ni en-tête (panneau à onglets). */
+  embedded?: boolean;
 }
 
 export function CodeContextPanel({
@@ -51,6 +53,7 @@ export function CodeContextPanel({
   approvalLevel,
   onApprovalLevel,
   onClose,
+  embedded = false,
 }: CodeContextPanelProps) {
   const { t, i18n } = useTranslation();
   const [draft, setDraft] = useState("");
@@ -79,20 +82,8 @@ export function CodeContextPanel({
 
   const fileRows = info?.files ?? files.map((p) => ({ path: p, sizeBytes: 0, tokens: 0, exists: true }));
 
-  return (
-    <aside
-      aria-label={t("code.context.title")}
-      className="cf-enter flex w-72 shrink-0 flex-col gap-3 overflow-y-auto border-l border-border bg-surface/60 px-3 py-3 text-[0.78rem]"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-1.5 text-[0.8rem] font-semibold tracking-wide">
-          <Info className="size-3.5 text-accent-text" /> {t("code.context.title")}
-        </h2>
-        <Button size="icon-sm" variant="ghost" aria-label={t("code.context.close")} onClick={onClose}>
-          <X />
-        </Button>
-      </div>
-
+  const body = (
+    <>
       <section className="flex flex-col gap-1">
         <h3 className="flex items-center gap-1.5 text-[0.68rem] font-semibold tracking-wider text-faint uppercase">
           <FolderOpen className="size-3" /> {t("code.context.folder")}
@@ -318,6 +309,27 @@ export function CodeContextPanel({
           <p className="text-[0.72rem] text-faint">{t("code.context.noMcp")}</p>
         )}
       </section>
+    </>
+  );
+
+  if (embedded) {
+    return <div className="flex flex-col gap-3 text-[0.78rem]">{body}</div>;
+  }
+
+  return (
+    <aside
+      aria-label={t("code.context.title")}
+      className="cf-enter flex w-72 shrink-0 flex-col gap-3 overflow-y-auto border-l border-border bg-surface/60 px-3 py-3 text-[0.78rem]"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-1.5 text-[0.8rem] font-semibold tracking-wide">
+          <Info className="size-3.5 text-accent-text" /> {t("code.context.title")}
+        </h2>
+        <Button size="icon-sm" variant="ghost" aria-label={t("code.context.close")} onClick={onClose}>
+          <X />
+        </Button>
+      </div>
+      {body}
     </aside>
   );
 }

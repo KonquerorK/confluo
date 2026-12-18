@@ -325,6 +325,77 @@ export interface CodeApprovalRequest {
   summary: string;
 }
 
+/** Tâche du plan de travail (outil `todo_write`). */
+export interface TodoItem {
+  content: string;
+  status: "pending" | "in_progress" | "completed";
+}
+
+/** Point de contrôle du mode Code (avant un tour d'édition). */
+export interface CheckpointFile {
+  path: string;
+  existed: boolean;
+}
+
+export interface Checkpoint {
+  id: string;
+  conversationId: string;
+  createdAt: string;
+  label: string;
+  files: CheckpointFile[];
+}
+
+/** Événement persisté du mode Code (édition avec diff, tâches). */
+export interface CodeEventRecord {
+  id: string;
+  conversationId: string;
+  messageId: string | null;
+  ts: string;
+  kind: string;
+  payload: unknown;
+}
+
+/** Événements typés émis par l'agent du mode Code (`code:event`). */
+export type CodeEvent =
+  | {
+      kind: "tool_start";
+      conversationId: string;
+      messageId: string;
+      toolUseId: string;
+      name: string;
+      input: unknown;
+    }
+  | {
+      kind: "tool_progress";
+      conversationId: string;
+      messageId: string;
+      toolUseId: string;
+      lines: string[];
+    }
+  | {
+      kind: "tool_end";
+      conversationId: string;
+      messageId: string;
+      toolUseId: string;
+      name: string;
+      isError: boolean;
+      durationMs: number;
+      outputPreview: string;
+    }
+  | {
+      kind: "edit";
+      conversationId: string;
+      messageId: string;
+      path: string;
+      added: number;
+      removed: number;
+      diff: string;
+    }
+  | { kind: "todos"; conversationId: string; messageId: string; todos: TodoItem[] }
+  | { kind: "checkpoint"; conversationId: string; checkpoint: Checkpoint }
+  | { kind: "queue"; conversationId: string; pending: string[] }
+  | { kind: "finished"; conversationId: string; reason: string };
+
 export interface ImportableSession {
   source: SessionSource;
   id: string;
@@ -545,11 +616,27 @@ export interface Commands {
       contextFiles?: string[];
       approvalLevel?: ApprovalLevel;
     },
-    { userMessage: MessageNode },
+    {
+      /** `null` quand la correction a été mise en file (tour déjà en cours). */
+      userMessage: MessageNode | null;
+      queued: boolean;
+    },
   ];
   /** Répond à une demande d'approbation d'outil (`code:approval`). */
-  code_approve: [{ requestId: string; decision: CodeApprovalDecision }, null];
+  code_approve: [
+    { requestId: string; decision: CodeApprovalDecision; message?: string | null },
+    null,
+  ];
   code_stop: [{ conversationId: string }, null];
+  /** Événements persistés (éditions, tâches) d'une conversation Code. */
+  code_events: [{ conversationId: string; limit?: number | null }, CodeEventRecord[]];
+  /** Points de contrôle d'une conversation Code. */
+  code_checkpoints: [{ conversationId: string }, Checkpoint[]];
+  /** Restaure les fichiers d'un point de contrôle dans le dossier de travail. */
+  code_restore: [
+    { conversationId: string; checkpointId: string; workspace: string },
+    Checkpoint,
+  ];
   /** Contexte du mode Code : dossier, Git, instructions, fichiers, MCP. */
   code_context: [{ workspace: string; files: string[] }, CodeContextInfo];
   /** Serveurs MCP configurés (état de connexion et outils). */
@@ -606,5 +693,6 @@ export interface Events {
   "pull:done": PullDone;
   "hub:progress": HubDownloadView;
   "code:approval": CodeApprovalRequest;
+  "code:event": CodeEvent;
   "engine:progress": EngineProgress;
 }

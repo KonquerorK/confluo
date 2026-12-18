@@ -414,7 +414,9 @@ pub async fn import_session(
 
 // ---------- Mode Code (agent fichiers + commandes) ----------
 
-use crate::code::{ApprovalDecision, ApprovalRequest, ApprovalSink, CodeTurn};
+use crate::code::{
+    ApprovalDecision, ApprovalRequest, ApprovalSink, CodeEvent, CodeEventSink, CodeTurn,
+};
 use serde::Serialize;
 
 /// Relais des demandes d'approbation vers la fenêtre.
@@ -426,10 +428,23 @@ impl ApprovalSink for TauriApprovals {
     }
 }
 
+/// Relais des événements typés du mode Code vers la fenêtre.
+pub struct TauriCodeEvents(pub AppHandle);
+
+impl CodeEventSink for TauriCodeEvents {
+    fn event(&self, e: CodeEvent) {
+        let _ = self.0.emit("code:event", e);
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeSendResult {
-    pub user_message: confluo_store::MessageNode,
+    /// Message utilisateur inséré ; `None` si la correction a été mise en file
+    /// (un tour d'agent est déjà en cours pour cette conversation).
+    pub user_message: Option<confluo_store::MessageNode>,
+    /// `true` si le texte a été ajouté à la file d'orientation.
+    pub queued: bool,
 }
 
 const DEFAULT_CONV_TITLE: &str = "Nouvelle conversation";
@@ -453,6 +468,24 @@ pub async fn code_send(
     }
     if model.trim().is_empty() {
         return Err(CmdError::invalid("aucun modèle sélectionné"));
+    }
+    // Tour déjà en cours : le texte devient une correction en file
+    // (file d'orientation) au lieu d'interrompre l'action en cours.
+    if state.code.is_running(&conversation_id) {
+        state
+            .code
+            .queue_orientation(&conversation_id, text.to_string());
+        let _ = app.emit(
+            "code:event",
+            CodeEvent::Queue {
+                conversation_id: conversation_id.clone(),
+                pending: state.code.pending_orientations(&conversation_id),
+            },
+        );
+        return Ok(CodeSendResult {
+            user_message: None,
+            queued: true,
+        });
     }
     let ws = tokio::task::spawn_blocking(move || crate::code::resolve_workspace(&workspace))
         .await
@@ -519,7 +552,9 @@ pub async fn code_send(
         events: events(&app),
         runtime: state.code.clone(),
         approvals: Arc::new(TauriApprovals(app.clone())),
+        sink: Arc::new(TauriCodeEvents(app.clone())),
         mcp: state.mcp.clone(),
+        data_dir: state.data_dir.clone(),
         conversation_id: conversation_id.clone(),
         workspace: ws,
         model,
@@ -534,7 +569,10 @@ pub async fn code_send(
         turn.run().await;
         st.code.finish_run(&cid);
     });
-    Ok(CodeSendResult { user_message: user })
+    Ok(CodeSendResult {
+        user_message: Some(user),
+        queued: false,
+    })
 }
 
 #[tauri::command]
@@ -542,8 +580,9 @@ pub async fn code_approve(
     state: S<'_>,
     request_id: String,
     decision: ApprovalDecision,
+    message: Option<String>,
 ) -> CmdResult<()> {
-    if !state.code.approvals.resolve(&request_id, decision) {
+    if !state.code.approvals.resolve(&request_id, decision, message) {
         return Err(CmdError::new(
             "not_found",
             "demande d'approbation expirée ou inconnue",
@@ -553,9 +592,67 @@ pub async fn code_approve(
 }
 
 #[tauri::command]
-pub async fn code_stop(state: S<'_>, conversation_id: String) -> CmdResult<()> {
+pub async fn code_stop(app: AppHandle, state: S<'_>, conversation_id: String) -> CmdResult<()> {
     state.code.stop(&conversation_id);
+    let _ = app.emit(
+        "code:event",
+        CodeEvent::Queue {
+            conversation_id,
+            pending: Vec::new(),
+        },
+    );
     Ok(())
+}
+
+/// Événements persistés du mode Code (éditions avec diff, tâches) d'une
+/// conversation, du plus ancien au plus récent.
+#[tauri::command]
+pub async fn code_events(
+    state: S<'_>,
+    conversation_id: String,
+    limit: Option<u32>,
+) -> CmdResult<Vec<confluo_store::CodeEventRecord>> {
+    Ok(state
+        .store
+        .list_code_events(&conversation_id, limit.unwrap_or(200))
+        .await?)
+}
+
+/// Points de contrôle disponibles pour une conversation.
+#[tauri::command]
+pub async fn code_checkpoints(
+    state: S<'_>,
+    conversation_id: String,
+) -> CmdResult<Vec<crate::checkpoints::Checkpoint>> {
+    let dir = state.data_dir.clone();
+    tokio::task::spawn_blocking(move || crate::checkpoints::list(&dir, &conversation_id))
+        .await
+        .map_err(|e| CmdError::new("internal", e.to_string()))
+}
+
+/// Restaure les fichiers d'un point de contrôle dans le dossier de travail.
+#[tauri::command]
+pub async fn code_restore(
+    state: S<'_>,
+    conversation_id: String,
+    checkpoint_id: String,
+    workspace: String,
+) -> CmdResult<crate::checkpoints::Checkpoint> {
+    if state.code.is_running(&conversation_id) {
+        return Err(CmdError::invalid(
+            "arrêtez le tour en cours avant de revenir à un point de contrôle",
+        ));
+    }
+    let ws = tokio::task::spawn_blocking(move || crate::code::resolve_workspace(&workspace))
+        .await
+        .map_err(|e| CmdError::new("internal", e.to_string()))??;
+    let dir = state.data_dir.clone();
+    tokio::task::spawn_blocking(move || {
+        crate::checkpoints::restore(&dir, &conversation_id, &ws, &checkpoint_id)
+    })
+    .await
+    .map_err(|e| CmdError::new("internal", e.to_string()))?
+    .map_err(CmdError::invalid)
 }
 
 /// Lit une police personnalisée choisie sur le disque (woff2/woff/ttf/otf,

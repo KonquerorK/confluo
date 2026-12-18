@@ -4,10 +4,11 @@
  * inspirée de Claude Desktop (fil d'Ariane projet / tâche, étapes regroupées
  * et repliables, indicateur d'activité avec durée et jetons).
  */
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
   ChevronRight,
+  FileDiff,
   FilePenLine,
   FolderOpen,
   ListChecks,
@@ -20,12 +21,20 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from "react-i18next";
 import { api, on, toAppError } from "@/lib/api";
 import { contextUsage, estimateTokens } from "@/lib/context";
-import type { ApprovalLevel, CodeApprovalRequest, ConversationDetail, MessageNode } from "@/lib/contract";
+import type {
+  ApprovalLevel,
+  Checkpoint,
+  CodeApprovalRequest,
+  ConversationDetail,
+  MessageNode,
+  TodoItem,
+} from "@/lib/contract";
 import { keys, useConversation, useModels, useSettings } from "@/lib/queries";
 import { useUi, type StreamState } from "@/lib/store";
 import { activePath } from "@/lib/tree";
 import { cleanWindowsPath, cn } from "@/lib/utils";
 import { CodeContextPanel } from "./CodeContextPanel";
+import { CodePanel, type CodeEditEntry, type CodePanelTab } from "./CodePanel";
 import { CodeTranscript } from "./CodeTranscript";
 import { Composer } from "./Composer";
 import { isLocal, pickModel } from "@/lib/modelPick";
@@ -90,6 +99,71 @@ function workspaceOf(tags: string[]): string | null {
   return t ? cleanWindowsPath(t.slice(3)) : null;
 }
 
+function isTodo(v: unknown): v is TodoItem {
+  if (!v || typeof v !== "object") return false;
+  const x = v as { content?: unknown; status?: unknown };
+  return (
+    typeof x.content === "string" &&
+    (x.status === "pending" || x.status === "in_progress" || x.status === "completed")
+  );
+}
+
+/** Liste de tâches d'un appel `todo_write` (objet ou JSON en chaîne). */
+function parseTodoInput(input: unknown): TodoItem[] {
+  let obj: unknown = input;
+  if (typeof input === "string") {
+    try {
+      obj = JSON.parse(input);
+    } catch {
+      return [];
+    }
+  }
+  const list = (obj as { todos?: unknown } | null)?.todos;
+  return Array.isArray(list) ? list.filter(isTodo) : [];
+}
+
+/** Carte d'approbation d'un outil : autoriser, toujours, ou refuser avec motif. */
+function CodeApprovalCard({
+  request,
+  onAnswer,
+}: {
+  request: CodeApprovalRequest;
+  onAnswer: (decision: "allow" | "always" | "deny", message?: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [reason, setReason] = useState("");
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="text-[0.72rem] font-semibold tracking-wider text-warn uppercase">
+            {t("code.approvalTitle")} · {request.tool}
+          </div>
+          <div className="truncate font-mono text-[0.82rem] text-fg" title={request.summary}>
+            {request.summary}
+          </div>
+        </div>
+        <Button size="sm" variant="accent" onClick={() => onAnswer("allow")}>
+          {t("code.allow")}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => onAnswer("always")}>
+          {t("code.always")}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => onAnswer("deny", reason.trim() || undefined)}>
+          {t("code.deny")}
+        </Button>
+      </div>
+      <Input
+        aria-label={t("code.denyReason")}
+        placeholder={t("code.denyReason")}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        className="h-7 text-[0.8rem]"
+      />
+    </div>
+  );
+}
+
 /** Nom du dossier de travail (dernier segment du chemin). */
 export function projectName(workspace: string): string {
   const parts = workspace.trim().split(/[\\/]+/).filter(Boolean);
@@ -120,6 +194,17 @@ export function CodeView() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [approvals, setApprovals] = useState<CodeApprovalRequest[]>([]);
+  /** Corrections en file d'orientation par conversation (émises par l'agent). */
+  const [queuedByConv, setQueuedByConv] = useState<Record<string, string[]>>({});
+  /** Panneau latéral à onglets : onglet actif (Contexte par défaut). */
+  const [panelTab, setPanelTab] = useState<CodePanelTab>("context");
+  /** Éditions, tâches et points de contrôle reçus en direct (`code:event`). */
+  const [liveEdits, setLiveEdits] = useState<(CodeEditEntry & { conversationId: string })[]>([]);
+  const [liveTodos, setLiveTodos] = useState<Record<string, TodoItem[]>>({});
+  const [liveCheckpoints, setLiveCheckpoints] = useState<Checkpoint[]>([]);
+  const [restoring, setRestoring] = useState<string | null>(null);
+  const [restored, setRestored] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(() => {
     try {
       return localStorage.getItem(PANEL_KEY) !== "0";
@@ -199,11 +284,48 @@ export function CodeView() {
     void on("code:approval", (a) => {
       if (alive) setApprovals((s) => [...s, a]);
     }).then((off) => (alive ? offs.push(off) : off()));
+    void on("code:event", (e) => {
+      if (!alive) return;
+      if (e.kind === "queue") {
+        setQueuedByConv((m) => ({ ...m, [e.conversationId]: e.pending }));
+        void qc.invalidateQueries({ queryKey: keys.conversation(e.conversationId) });
+      } else if (e.kind === "edit") {
+        const key = `${e.messageId}:${e.path}:${e.diff}`;
+        setLiveEdits((prev) =>
+          prev.some((x) => x.conversationId === e.conversationId && x.key === key)
+            ? prev
+            : [
+                ...prev,
+                {
+                  conversationId: e.conversationId,
+                  key,
+                  path: e.path,
+                  added: e.added,
+                  removed: e.removed,
+                  diff: e.diff,
+                },
+              ],
+        );
+      } else if (e.kind === "todos") {
+        setLiveTodos((m) => ({ ...m, [e.conversationId]: e.todos }));
+        void qc.invalidateQueries({ queryKey: ["code-events", e.conversationId] });
+      } else if (e.kind === "checkpoint") {
+        setLiveCheckpoints((prev) =>
+          prev.some((c) => c.id === e.checkpoint.id) ? prev : [...prev, e.checkpoint],
+        );
+        void qc.invalidateQueries({ queryKey: ["code-checkpoints", e.conversationId] });
+      } else if (e.kind === "finished") {
+        void qc.invalidateQueries({ queryKey: ["code-events", e.conversationId] });
+        void qc.invalidateQueries({ queryKey: ["code-checkpoints", e.conversationId] });
+        void qc.invalidateQueries({ queryKey: keys.conversation(e.conversationId) });
+        void qc.invalidateQueries({ queryKey: keys.allConversations });
+      }
+    }).then((off) => (alive ? offs.push(off) : off()));
     return () => {
       alive = false;
       for (const off of offs) off();
     };
-  }, []);
+  }, [qc]);
 
   const privacy = settings.data?.privacyMode ?? false;
   const modelList = useMemo(() => models.data ?? [], [models.data]);
@@ -265,6 +387,9 @@ export function CodeView() {
     stick.current = true;
     setAtBottom(true);
     setError(null);
+    setRestoreError(null);
+    setRestored(null);
+    setRestoring(null);
   }, [activeId]);
 
   const onScroll = () => {
@@ -283,12 +408,113 @@ export function CodeView() {
   };
 
   const queue = approvals.filter((a) => a.conversationId === activeId);
+  const queued = queuedByConv[activeId ?? ""] ?? [];
+
+  // ---- Journal d'événements et points de contrôle de la session ----
+  const eventsQ = useQuery({
+    queryKey: ["code-events", activeId],
+    queryFn: () => api.codeEvents(activeId ?? ""),
+    enabled: activeId !== null,
+  });
+  const checkpointsQ = useQuery({
+    queryKey: ["code-checkpoints", activeId],
+    queryFn: () => api.codeCheckpoints(activeId ?? ""),
+    enabled: activeId !== null,
+  });
+
+  const persistedEdits = useMemo<CodeEditEntry[]>(() => {
+    const out: CodeEditEntry[] = [];
+    for (const ev of eventsQ.data ?? []) {
+      if (ev.kind !== "edit") continue;
+      const p = (ev.payload ?? {}) as { path?: unknown; added?: unknown; removed?: unknown; diff?: unknown };
+      if (typeof p.path !== "string") continue;
+      const diff = typeof p.diff === "string" ? p.diff : "";
+      out.push({
+        key: `${ev.messageId ?? ""}:${p.path}:${diff}`,
+        path: p.path,
+        added: typeof p.added === "number" ? p.added : 0,
+        removed: typeof p.removed === "number" ? p.removed : 0,
+        diff,
+      });
+    }
+    return out;
+  }, [eventsQ.data]);
+
+  const persistedTodos = useMemo<TodoItem[]>(() => {
+    const evs = eventsQ.data ?? [];
+    for (let i = evs.length - 1; i >= 0; i -= 1) {
+      const ev = evs[i]!;
+      if (ev.kind !== "todos") continue;
+      const list = (ev.payload as { todos?: unknown } | null)?.todos;
+      if (Array.isArray(list)) {
+        const valid = list.filter(isTodo);
+        if (valid.length) return valid;
+      }
+    }
+    return [];
+  }, [eventsQ.data]);
+
+  const allEdits = useMemo<CodeEditEntry[]>(() => {
+    const seen = new Set(persistedEdits.map((e) => e.key));
+    const live = liveEdits
+      .filter((e) => e.conversationId === activeId && !seen.has(e.key))
+      .map((e) => ({ key: e.key, path: e.path, added: e.added, removed: e.removed, diff: e.diff }));
+    return [...persistedEdits, ...live];
+  }, [persistedEdits, liveEdits, activeId]);
+  const totalAdded = allEdits.reduce((n, e) => n + e.added, 0);
+  const totalRemoved = allEdits.reduce((n, e) => n + e.removed, 0);
+
+  const todos = useMemo<TodoItem[]>(() => {
+    const live = activeId ? liveTodos[activeId] : undefined;
+    if (live && live.length) return live;
+    if (persistedTodos.length) return persistedTodos;
+    // Repli : dernier appel `todo_write` du transcript (sans journal).
+    for (let i = path.length - 1; i >= 0; i -= 1) {
+      const node = path[i]!;
+      if (node.role !== "assistant") continue;
+      for (let j = node.content.length - 1; j >= 0; j -= 1) {
+        const b = node.content[j]!;
+        if (b.type !== "tool_use" || b.name !== "todo_write") continue;
+        const list = parseTodoInput(b.input);
+        if (list.length) return list;
+      }
+    }
+    return [];
+  }, [activeId, liveTodos, persistedTodos, path]);
+
+  const checkpoints = useMemo<Checkpoint[]>(() => {
+    const map = new Map<string, Checkpoint>();
+    for (const c of checkpointsQ.data ?? []) map.set(c.id, c);
+    for (const c of liveCheckpoints) {
+      if (c.conversationId === activeId && !map.has(c.id)) map.set(c.id, c);
+    }
+    return [...map.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  }, [checkpointsQ.data, liveCheckpoints, activeId]);
+
+  const restoreCheckpoint = useCallback(
+    async (checkpointId: string) => {
+      if (!activeId || !workspace.trim()) return;
+      setRestoring(checkpointId);
+      setRestoreError(null);
+      try {
+        await api.codeRestore(activeId, checkpointId, workspace.trim());
+        setRestored(checkpointId);
+        void qc.invalidateQueries({ queryKey: ["code-checkpoints", activeId] });
+        void qc.invalidateQueries({ queryKey: keys.conversation(activeId) });
+      } catch (e) {
+        setRestoreError(toAppError(e).message);
+      } finally {
+        setRestoring(null);
+      }
+    },
+    [activeId, workspace, qc],
+  );
 
   const answer = useCallback(
-    async (a: CodeApprovalRequest, decision: "allow" | "always" | "deny") => {
+    async (a: CodeApprovalRequest, decision: "allow" | "always" | "deny", message?: string) => {
       setApprovals((s) => s.filter((x) => x.requestId !== a.requestId));
       try {
-        await api.codeApprove(a.requestId, decision);
+        await api.codeApprove(a.requestId, decision, message);
       } catch (e) {
         setError(toAppError(e).message);
       }
@@ -329,11 +555,13 @@ export function CodeView() {
         contextFiles,
         approvalLevel,
       });
-      qc.setQueryData<ConversationDetail>(keys.conversation(id), (d) =>
-        d
-          ? { ...d, messages: [...d.messages, res.userMessage], activeLeafId: res.userMessage.id }
-          : d,
-      );
+      if (res.userMessage) {
+        qc.setQueryData<ConversationDetail>(keys.conversation(id), (d) =>
+          d
+            ? { ...d, messages: [...d.messages, res.userMessage!], activeLeafId: res.userMessage!.id }
+            : d,
+        );
+      }
       void qc.invalidateQueries({ queryKey: keys.conversation(id) });
       void qc.invalidateQueries({ queryKey: keys.allConversations });
     } catch (e) {
@@ -394,6 +622,23 @@ export function CodeView() {
           <span className="hidden shrink-0 rounded-full border border-border px-1.5 py-0.5 text-[0.66rem] font-medium tracking-wider text-muted uppercase sm:inline">
             {t("mode.code")}
           </span>
+          {allEdits.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                setPanelTab("diff");
+                setPanelOpen(true);
+              }}
+              aria-label={t("code.panel.diffOpen", { added: totalAdded, removed: totalRemoved })}
+              data-tip={t("code.panel.diffOpen", { added: totalAdded, removed: totalRemoved })}
+              data-tip-below
+              className="cf-press flex h-7 shrink-0 items-center gap-1 rounded-[var(--radius)] border border-border bg-surface px-2 font-mono text-[0.72rem] tabular-nums transition-colors hover:border-border-strong"
+            >
+              <FileDiff className="size-3.5 text-faint" />
+              <span className="text-ok">+{totalAdded}</span>
+              <span className="text-danger">−{totalRemoved}</span>
+            </button>
+          ) : null}
           <Button
             size="icon"
             variant="ghost"
@@ -459,50 +704,65 @@ export function CodeView() {
         ) : null}
         </div>
         {panelOpen ? (
-          <CodeContextPanel
-            workspace={workspace}
-            files={contextFiles}
-            onAddFile={addContextFile}
-            onRemoveFile={removeContextFile}
-            modelLabel={modelEntry?.displayName ?? model ?? ""}
-            conversationTokens={usage.used}
-            maxTokens={usage.max}
-            approvalLevel={approvalLevel}
-            onApprovalLevel={setApprovalLevel}
+          <CodePanel
+            tab={panelTab}
+            onTab={setPanelTab}
             onClose={() => setPanelOpen(false)}
+            edits={allEdits}
+            todos={todos}
+            checkpoints={checkpoints}
+            onRestore={(id) => void restoreCheckpoint(id)}
+            restoringId={restoring}
+            restoredId={restored}
+            restoreError={restoreError}
+            context={
+              <CodeContextPanel
+                embedded
+                workspace={workspace}
+                files={contextFiles}
+                onAddFile={addContextFile}
+                onRemoveFile={removeContextFile}
+                modelLabel={modelEntry?.displayName ?? model ?? ""}
+                conversationTokens={usage.used}
+                maxTokens={usage.max}
+                approvalLevel={approvalLevel}
+                onApprovalLevel={setApprovalLevel}
+                onClose={() => setPanelOpen(false)}
+              />
+            }
           />
         ) : null}
       </div>
 
       {queue.length ? (
         <div className="mx-auto w-full max-w-3xl shrink-0 px-5">
-          <div className="cf-enter mb-2 flex flex-col gap-2 rounded-[var(--radius)] border border-warn/50 bg-warn/10 px-3 py-2.5">
+          <div className="cf-enter mb-2 flex flex-col gap-2.5 rounded-[var(--radius)] border border-warn/50 bg-warn/10 px-3 py-2.5">
             {queue.map((a) => (
-              <div key={a.requestId} className="flex flex-wrap items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  <div className="text-[0.72rem] font-semibold tracking-wider text-warn uppercase">
-                    {t("code.approvalTitle")} · {a.tool}
-                  </div>
-                  <div className="truncate font-mono text-[0.82rem] text-fg" title={a.summary}>
-                    {a.summary}
-                  </div>
-                </div>
-                <Button size="sm" variant="accent" onClick={() => void answer(a, "allow")}>
-                  {t("code.allow")}
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => void answer(a, "always")}>
-                  {t("code.always")}
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => void answer(a, "deny")}>
-                  {t("code.deny")}
-                </Button>
-              </div>
+              <CodeApprovalCard
+                key={a.requestId}
+                request={a}
+                onAnswer={(decision, message) => void answer(a, decision, message)}
+              />
             ))}
           </div>
         </div>
       ) : null}
 
       <div className="mx-auto w-full max-w-3xl shrink-0 px-5 pb-4">
+        {queued.length ? (
+          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-[var(--radius)] border border-border bg-surface px-3 py-2 text-[0.8rem]">
+            <span className="text-muted">{t("code.queuedTitle")}</span>
+            {queued.map((q, i) => (
+              <span
+                key={i}
+                title={t("code.queuedHint")}
+                className="max-w-[18rem] truncate rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[0.75rem] text-fg"
+              >
+                {q}
+              </span>
+            ))}
+          </div>
+        ) : null}
         {error ? (
           <p role="alert" className="mb-2 rounded border border-danger/40 bg-danger/10 px-3 py-1.5 text-[0.82rem] text-danger">
             {error}

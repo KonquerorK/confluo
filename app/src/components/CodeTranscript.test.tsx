@@ -136,4 +136,52 @@ describe("CodeTranscript", () => {
     expect(status).toHaveTextContent("Traitement en cours");
     expect(status).toHaveTextContent("120 jetons");
   });
+
+  it("nomme les outils d'exploration, d'édition et de recherche web avec leurs sources", async () => {
+    const user = userEvent.setup();
+    const nodes: MessageNode[] = [
+      node({ id: "u2", role: "user", content: [{ type: "text", text: "Cherche et corrige" }] }),
+      node({
+        id: "a10",
+        role: "assistant",
+        content: [
+          { type: "tool_use", id: "t1", name: "grep", input: { pattern: "fetch\\(", path: "src" } },
+          { type: "tool_use", id: "t2", name: "edit_file", input: { path: "src/a.ts", old_string: "a\nb", new_string: "c\nd\ne" } },
+          { type: "tool_use", id: "t3", name: "todo_write", input: { todos: [{ content: "x", status: "pending" }] } },
+          { type: "tool_use", id: "t4", name: "web_search", input: { query: "tauri 2 dialog" } },
+        ],
+      }),
+      node({
+        id: "tl10",
+        role: "tool",
+        parentId: "a10",
+        content: [
+          { type: "tool_result", tool_use_id: "t1", content: "src/a.ts:3: fetch(url)", is_error: false },
+          { type: "tool_result", tool_use_id: "t2", content: "Modifié src/a.ts", is_error: false },
+          { type: "tool_result", tool_use_id: "t3", content: "Tâches mises à jour", is_error: false },
+          {
+            type: "tool_result",
+            tool_use_id: "t4",
+            content: "1. Tauri docs — https://v2.tauri.app/start/\nInstallation de Tauri 2\n2. Dialog — https://v2.tauri.app/plugin/dialog/\nBoîtes de dialogue",
+            is_error: false,
+          },
+        ],
+      }),
+    ];
+    render(<CodeTranscript nodes={nodes} busy={false} thinkingMs={{}} />);
+    await user.click(screen.getByRole("button", { name: /4 étapes/ }));
+    expect(screen.getByText("Recherche locale")).toBeInTheDocument();
+    expect(screen.getByText("fetch\\( · src")).toBeInTheDocument();
+    expect(screen.getByText("+3 −2")).toBeInTheDocument();
+    expect(screen.getByText("1 tâche")).toBeInTheDocument();
+    expect(screen.getByText("Recherche web")).toBeInTheDocument();
+    expect(screen.getByText("tauri 2 dialog")).toBeInTheDocument();
+
+    // Détail de la recherche web : sources listées avec domaine.
+    const details = screen.getAllByRole("button", { name: "Détails de l'étape" });
+    await user.click(details[3]!);
+    expect(screen.getByText("2 résultats")).toBeInTheDocument();
+    expect(screen.getByText("Tauri docs")).toBeInTheDocument();
+    expect(screen.getAllByText("v2.tauri.app")).toHaveLength(2);
+  });
 });

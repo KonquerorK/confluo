@@ -771,6 +771,78 @@ impl Store {
             })
             .collect()
     }
+
+    // ---------- Événements du mode Code ----------
+
+    /// Enregistre un événement du mode Code (édition, tâches, outil) et
+    /// renvoie l'enregistrement créé.
+    pub async fn log_code_event(
+        &self,
+        conversation_id: &str,
+        message_id: Option<&str>,
+        kind: &str,
+        payload: &serde_json::Value,
+    ) -> Result<CodeEventRecord> {
+        let rec = CodeEventRecord {
+            id: new_id(),
+            conversation_id: conversation_id.to_string(),
+            message_id: message_id.map(str::to_string),
+            ts: now(),
+            kind: kind.to_string(),
+            payload: payload.clone(),
+        };
+        sqlx::query(
+            "INSERT INTO code_events (id, conversation_id, message_id, ts, kind, payload_json) \
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&rec.id)
+        .bind(&rec.conversation_id)
+        .bind(rec.message_id.as_deref())
+        .bind(&rec.ts)
+        .bind(&rec.kind)
+        .bind(serde_json::to_string(&rec.payload)?)
+        .execute(&self.pool)
+        .await?;
+        Ok(rec)
+    }
+
+    /// Événements d'une conversation, du plus ancien au plus récent.
+    pub async fn list_code_events(
+        &self,
+        conversation_id: &str,
+        limit: u32,
+    ) -> Result<Vec<CodeEventRecord>> {
+        let rows = sqlx::query(
+            "SELECT id, conversation_id, message_id, ts, kind, payload_json \
+             FROM code_events WHERE conversation_id = ? ORDER BY ts ASC, id ASC LIMIT ?",
+        )
+        .bind(conversation_id)
+        .bind(i64::from(limit.clamp(1, 10_000)))
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| {
+                let payload: String = r.try_get("payload_json")?;
+                Ok(CodeEventRecord {
+                    id: r.try_get("id")?,
+                    conversation_id: r.try_get("conversation_id")?,
+                    message_id: r.try_get("message_id")?,
+                    ts: r.try_get("ts")?,
+                    kind: r.try_get("kind")?,
+                    payload: serde_json::from_str(&payload).unwrap_or(serde_json::Value::Null),
+                })
+            })
+            .collect()
+    }
+
+    /// Efface les événements d'une conversation.
+    pub async fn clear_code_events(&self, conversation_id: &str) -> Result<()> {
+        sqlx::query("DELETE FROM code_events WHERE conversation_id = ?")
+            .bind(conversation_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

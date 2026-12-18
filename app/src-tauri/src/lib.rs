@@ -3,6 +3,7 @@
 
 pub mod catalogs;
 pub mod chat;
+pub mod checkpoints;
 pub mod code;
 pub mod commands;
 pub mod context;
@@ -17,6 +18,7 @@ pub mod paths;
 pub mod rovodev;
 pub mod sessions;
 pub mod state;
+pub mod textdiff;
 pub mod voice;
 
 use std::sync::Arc;
@@ -161,6 +163,9 @@ pub fn run() {
             commands::code_send,
             commands::code_approve,
             commands::code_stop,
+            commands::code_events,
+            commands::code_checkpoints,
+            commands::code_restore,
             commands::mcp_list_servers,
             commands::mcp_save_server,
             commands::mcp_delete_server,

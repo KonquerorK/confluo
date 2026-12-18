@@ -274,7 +274,20 @@ const flows = [
       await s.expectText("Explique le projet", "prompt Code affiché");
       await s.expectText("Réponse simulée à : Explique le projet", "réponse Code", 20000);
       await s.waitFor(`!byAria("Arrêter")`, "fin du flux Code", 20000);
-      return ["contexte + fichiers inclus/introuvable + modes Plan/Manuel + envoi agent OK"];
+      // Panneau à onglets : diff, tâches, points de contrôle (événements du mode Code).
+      await s.waitFor(`byAria("Voir le diff (3 ajoutées, 1 retirées)")`, "badge de diff", 10000);
+      await s.run(`click(byAria("Voir le diff (3 ajoutées, 1 retirées)")); return true;`);
+      await s.expectText("src/demo.ts", "fichier modifié dans la vue diff");
+      await s.expectText("+const demo = true;", "ligne ajoutée du diff");
+      await s.run(`[...document.querySelectorAll('[role="tab"]')].find((e) => e.textContent.includes("Tâches")).click(); return true;`);
+      await s.expectText("Rédiger la réponse", "tâches du plan");
+      await s.run(`[...document.querySelectorAll('[role="tab"]')].find((e) => e.textContent.includes("Points")).click(); return true;`);
+      await s.expectText("Avant modification de src/demo.ts", "point de contrôle");
+      await s.expectText("Revenir à ce point", "bouton de restauration");
+      return [
+        "contexte + fichiers inclus/introuvable + modes Plan/Manuel + envoi agent OK",
+        "panneau: diff +3 −1, tâches 1/2, point de contrôle restaurable OK",
+      ];
     },
   },
   {

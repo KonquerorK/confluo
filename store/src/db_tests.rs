@@ -308,6 +308,46 @@ async fn file_database_persists() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[tokio::test]
+async fn code_events_are_logged_and_scoped_to_conversation() {
+    let s = store().await;
+    let c = s.create_conversation(None).await.expect("conv");
+    let other = s.create_conversation(None).await.expect("other");
+    let payload = serde_json::json!({"path": "src/a.rs", "added": 3, "removed": 1});
+    let a = s
+        .log_code_event(&c.id, None, "edit", &payload)
+        .await
+        .expect("event 1");
+    assert_eq!(a.kind, "edit");
+    assert_eq!(a.payload["added"], 3);
+    s.log_code_event(&c.id, Some("msg-1"), "todos", &serde_json::json!([]))
+        .await
+        .expect("event 2");
+    s.log_code_event(&other.id, None, "edit", &payload)
+        .await
+        .expect("event autre");
+    let events = s.list_code_events(&c.id, 50).await.expect("list");
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].kind, "edit");
+    assert_eq!(events[1].message_id.as_deref(), Some("msg-1"));
+    s.clear_code_events(&c.id).await.expect("clear");
+    assert!(
+        s.list_code_events(&c.id, 50)
+            .await
+            .expect("list")
+            .is_empty()
+    );
+    assert_eq!(s.list_code_events(&other.id, 50).await.expect("l").len(), 1);
+    // Suppression de la conversation : les événements suivent (CASCADE).
+    s.delete_conversation(&other.id).await.expect("delete");
+    assert!(
+        s.list_code_events(&other.id, 50)
+            .await
+            .expect("l")
+            .is_empty()
+    );
+}
+
 #[test]
 fn fts_query_is_sanitized() {
     assert_eq!(

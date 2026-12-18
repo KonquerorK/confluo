@@ -110,6 +110,18 @@ pub struct RequestRecord {
     pub client: Option<String>,
 }
 
+/// Événement persistant du mode Code (édition avec diff, tâches, fin d'outil).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeEventRecord {
+    pub id: String,
+    pub conversation_id: String,
+    pub message_id: Option<String>,
+    pub ts: String,
+    pub kind: String,
+    pub payload: serde_json::Value,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageSummary {

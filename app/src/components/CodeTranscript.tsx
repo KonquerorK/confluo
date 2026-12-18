@@ -11,8 +11,11 @@ import {
   FilePenLine,
   FileText,
   FolderOpen,
+  Globe,
+  ListChecks,
   Loader2,
   Plug,
+  Search,
   Sparkles,
   Terminal,
   Wrench,
@@ -80,6 +83,47 @@ export function writtenLines(input: unknown): number {
   const content = stringField(input, "content");
   if (!content) return 0;
   return content.split("\n").length;
+}
+
+function lineCount(text: string): number {
+  return text ? text.split("\n").length : 0;
+}
+
+/** Liste de tâches d'un appel `todo_write` (objet ou JSON en chaîne). */
+function todoItems(input: unknown): { content: string; status: string }[] {
+  let obj: unknown = input;
+  if (typeof input === "string") {
+    try {
+      obj = JSON.parse(input);
+    } catch {
+      return [];
+    }
+  }
+  const list = (obj as { todos?: unknown } | null)?.todos;
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (x): x is { content: string; status: string } =>
+      !!x && typeof x === "object" && typeof (x as { content?: unknown }).content === "string",
+  );
+}
+
+/** Résultats de `web_search` : titres et sources (données non fiables, jamais cliquables ici). */
+function parseSearchHits(content: string): { title: string; url: string; domain: string; snippet: string }[] {
+  const lines = content.split("\n");
+  const hits: { title: string; url: string; domain: string; snippet: string }[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = /^\d+\.\s+(.*?)\s+—\s+(https?:\/\/\S+)/.exec(lines[i] ?? "");
+    if (!m) continue;
+    const url = m[2]!;
+    let domain = url;
+    try {
+      domain = new URL(url).host;
+    } catch {
+      /* URL non analysable : garder l'URL brute */
+    }
+    hits.push({ title: m[1] ?? url, url, domain, snippet: (lines[i + 1] ?? "").trim() });
+  }
+  return hits;
 }
 
 /**
@@ -281,6 +325,51 @@ function stepMeta(step: ToolStep, t: TFunction): StepMeta {
         badge: lines > 0 ? t("code.linesAdded", { count: lines }) : undefined,
       };
     }
+    case "edit_file": {
+      const removed = lineCount(stringField(step.input, "old_string") ?? "");
+      const added = lineCount(stringField(step.input, "new_string") ?? "");
+      return {
+        icon: <FilePenLine />,
+        label: t("code.toolEditFile"),
+        detail: stringField(step.input, "path") ?? "",
+        badge: added + removed > 0 ? `+${added} −${removed}` : undefined,
+      };
+    }
+    case "glob":
+      return {
+        icon: <Search />,
+        label: t("code.toolGlob"),
+        detail: stringField(step.input, "pattern") ?? "",
+      };
+    case "grep": {
+      const pattern = stringField(step.input, "pattern") ?? "";
+      const where = stringField(step.input, "path");
+      return {
+        icon: <Search />,
+        label: t("code.toolGrep"),
+        detail: where && where !== "." ? `${pattern} · ${where}` : pattern,
+      };
+    }
+    case "todo_write": {
+      const list = todoItems(step.input);
+      return {
+        icon: <ListChecks />,
+        label: t("code.toolTodoWrite"),
+        detail: t("code.todoCount", { count: list.length }),
+      };
+    }
+    case "web_search":
+      return {
+        icon: <Globe />,
+        label: t("code.toolWebSearch"),
+        detail: stringField(step.input, "query") ?? "",
+      };
+    case "web_fetch":
+      return {
+        icon: <Globe />,
+        label: t("code.toolWebFetch"),
+        detail: stringField(step.input, "url") ?? "",
+      };
     case "run_command":
       return {
         icon: <Terminal />,
@@ -295,6 +384,50 @@ function stepMeta(step: ToolStep, t: TFunction): StepMeta {
       return { icon: <Wrench />, label: t("code.toolGeneric"), detail: step.name };
     }
   }
+}
+
+function SearchResultList({
+  step,
+  result,
+}: {
+  step: ToolStep;
+  result: { content: string; isError: boolean };
+}) {
+  const { t } = useTranslation();
+  const hits = step.name === "web_search" && !result.isError ? parseSearchHits(result.content) : [];
+  if (hits.length > 0) {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <div className="text-[0.7rem] text-faint">{t("code.webResults", { count: hits.length })}</div>
+        <ul className="flex flex-col gap-1">
+          {hits.map((h, i) => (
+            <li key={i} className="rounded border border-border bg-bg/40 px-2 py-1">
+              <div className="flex items-center gap-1.5">
+                <span className="size-1.5 shrink-0 rounded-full bg-tone-2" />
+                <span className="min-w-0 flex-1 truncate text-[0.76rem] text-fg" title={h.title}>
+                  {h.title}
+                </span>
+                <span className="shrink-0 font-mono text-[0.66rem] text-faint" title={h.url}>
+                  {h.domain}
+                </span>
+              </div>
+              {h.snippet ? <p className="mt-0.5 line-clamp-2 text-[0.72rem] text-muted">{h.snippet}</p> : null}
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+  return (
+    <pre
+      className={cn(
+        "max-h-64 overflow-auto font-mono whitespace-pre-wrap",
+        result.isError ? "text-danger" : "text-muted",
+      )}
+    >
+      {result.content}
+    </pre>
+  );
 }
 
 function StepRow({ step, live }: { step: ToolStep; live: boolean }) {
@@ -356,14 +489,7 @@ function StepRow({ step, live }: { step: ToolStep; live: boolean }) {
               <div className="mb-0.5 text-[0.68rem] font-semibold tracking-wider text-faint uppercase">
                 {step.result.isError ? t("message.toolError") : t("message.toolResult")}
               </div>
-              <pre
-                className={cn(
-                  "max-h-64 overflow-auto font-mono whitespace-pre-wrap",
-                  step.result.isError ? "text-danger" : "text-muted",
-                )}
-              >
-                {step.result.content}
-              </pre>
+              <SearchResultList step={step} result={step.result} />
             </div>
           ) : !running ? (
             <div className="text-faint">{t("code.stepNoResult")}</div>

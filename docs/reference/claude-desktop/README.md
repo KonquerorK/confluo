@@ -1,5 +1,14 @@
 # Références visuelles Claude Desktop
 
-Déposez ici les captures d'écran et courtes vidéos de Claude Desktop (chat vide et en cours, onglet Code, réflexion, recherche web/locale, demande de permission, vue diff, zone de saisie) pour guider les refontes.
+Captures et vidéo fournies par l'utilisateur pour guider la refonte (mode Chat et mode Code) :
 
-**État actuel : dossier vide.** Les itérations UI/UX déjà livrées (lots A–F + correctifs AA) se sont appuyées sur les principes du skill `hub-design-system` (hiérarchie, retenue, mouvement discret) sans copies de référence. Fournir ces captures permettra d'affiner composer, chat et mode Code dans les détails.
+| Fichier | Contenu |
+|---|---|
+| `chat-accueil.png` | Accueil Claude Desktop, mode Conversation (barre latérale, pastille modèle, composer) |
+| `code-accueil.png` | Accueil du mode Code (sélecteur Chat/Code actif sur `</>`, sessions récentes, écran de présentation) |
+| `code-session.png` | Session Code : fil d'Ariane dossier / tâche, bulle utilisateur, étapes repliables (`Updated todos`, `Write fichier +N`), ligne d'activité durée · jetons |
+| `chat-1.png`, `chat-2.png` | Chat en cours (réponse sans bulle, raisonnement repliable, actions au survol) |
+| `code-1.png`, `code-2.png` | Mode Code : transcript, étapes d'outils, indicateur d'activité |
+| `demo.mp4` | Courte vidéo de démonstration (mouvement, réflexion, étapes) |
+
+Ces références servent à reproduire **comportements, hiérarchie et mouvement** — pas les logos, polices propriétaires ni illustrations de marque.

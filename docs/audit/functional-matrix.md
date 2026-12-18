@@ -2,11 +2,11 @@
 
 Audit réalisé sans modifier le comportement attendu, sur le **backend simulé** (mode `?demo`, identique au contrat IPC) avec Edge headless piloté en CDP :
 
-- `app/scripts/ui-audit.mjs` — 21 vues (chat, mode Code + panneau Contexte, 9 onglets Réglages dont Diagnostics, thèmes sombre/clair, palettes minuit/sable) : contenus attendus, absence de curseur, débordement horizontal, **contrastes WCAG calculés sur le DOM rendu** (1 723 textes échantillonnés), erreurs console, captures dans `docs/audit/after/`.
+- `app/scripts/ui-audit.mjs` — 25 vues (chat, mode Code + panneau Contexte, panneau à onglets Diff / Tâches / Points de contrôle en sombre et clair, 9 onglets Réglages dont Diagnostics, thèmes sombre/clair, palettes minuit/sable) : contenus attendus, absence de curseur, débordement horizontal, **contrastes WCAG calculés sur le DOM rendu** (1 858 textes échantillonnés), erreurs console, captures dans `docs/audit/after/`.
 - `app/scripts/ui-flows.mjs` — 8 parcours réels de bout en bout (clics, saisies, streaming, progression, test de fournisseur).
-- Tests : Rust workspace (149 tests dont 59 desktop), Vitest (121 tests / 30 fichiers), `cargo fmt --check`, `cargo clippy -D warnings`, `tsc --noEmit`, `eslint`, `vite build`.
+- Tests : Rust workspace (176 tests dont 85 desktop, 3 ignorés), Vitest (129 tests / 31 fichiers), `cargo fmt --check`, `cargo clippy -D warnings`, `tsc --noEmit`, `eslint`, `vite build`.
 
-Résultat de la dernière passe : **21/21 vues OK**, **8/8 parcours OK**, 0 échec de contraste, 0 débordement, 0 erreur console, 0 `input[type=range]`.
+Résultat de la dernière passe : **25/25 vues OK**, **8/8 parcours OK**, 0 échec de contraste, 0 débordement, 0 erreur console, 0 `input[type=range]`.
 
 | Écran | Contrôle | Attendu | Constaté | Statut |
 |---|---|---|---|---|
@@ -18,7 +18,14 @@ Résultat de la dernière passe : **21/21 vues OK**, **8/8 parcours OK**, 0 éch
 | Chat | Lecture à voix haute | TTS système, bouton stop | SAPI backend + repli navigateur (tests Rust/Vitest) ; voix réelle non testée | Partiel |
 | Mode Code | Bascule Chat/Code | Mode dédié, sidebar sessions | OK, aucun import croisé Chat/Code (test architecture) | OK |
 | Mode Code | Panneau Contexte | Dossier, branche Git, instructions, fichiers inclus (ajout/retrait, introuvable), modèle, MCP actifs, jetons, niveau d'autorisation | Parcours `code-contexte-fichiers-et-envoi` + `code-context` (sombre/clair) | OK |
-| Mode Code | Envoi d'un prompt | Transcript streamé, étapes repliables, Stop | Parcours OK (backend simulé) ; agent réel non testé en Tauri | Partiel |
+| Mode Code | Envoi d'un prompt | Transcript streamé, étapes repliables (lecture, écriture, modification, recherche locale/web, tâches, commandes, MCP), Stop | Parcours OK + 26 tests Rust de boucle d'agent (faux modèle scripté) ; app Tauri réelle non testée | OK |
+| Mode Code | Outils de l'agent | `list_dir`, `read_file`, `glob`, `grep`, `edit_file`, `write_file`, `run_command`, `todo_write`, `web_search`, `web_fetch` + outils MCP | `tool_defs_are_complete`, `glob_grep_and_todos_are_available_without_approval`, `edit_file_requires_unique_match_and_produces_diff`, tests transcript | OK |
+| Mode Code | Vue diff | Badge `+N −M` dans l'en-tête, onglet Diff (liste de fichiers, totaux, diff unifié coloré, troncature), diff persisté | Vues `code-diff` / `code-diff-light` auditées (0 échec AA), tests CodePanel + parcours | OK |
+| Mode Code | Tâches | Liste `todo_write` (en cours / terminée), barre de progression, persistance `code_events` | Vue `code-taches-dark` auditée, test CodePanel, événements en direct | OK |
+| Mode Code | Points de contrôle | Instantané avant chaque tour d'édition, liste, restauration confirmée (« Revenir à ce point ») | Vue `code-points-light` auditée, test Rust `checkpoint_restores_previous_file_content`, test CodePanel + parcours | OK |
+| Mode Code | Recherche locale et web | Lignes `grep`/`glob` (motif, dossier), `web_search` avec requête et sources listées (titre, domaine, extrait) | Tests CodeTranscript, `ddg_html_is_parsed_into_hits` ; réseau réel non testé ici | OK |
+| Mode Code | Corrections sans interrompre | File d'orientation : correction affichée en attente, insérée au tour suivant sans arrêter l'action | Tests Rust `correction_queued_during_run_is_inserted_without_stopping`, test CodeView, parcours | OK |
+| Mode Code | Refus motivé d'un outil | Refuser avec motif transmis au modèle et affiché dans la conversation | Test Rust `deny_with_message_is_given_to_the_model`, test CodeView | OK |
 | Mode Code | Modes de permission | Manuel / Accepter les modifs / Plan / Auto / Bypass ; Plan refuse écriture/commandes ; Auto demande pour commandes dangereuses ; Bypass confirmé | `policy_for` + `is_dangerous_command` (tests Rust), UI + confirmation Bypass (Vitest), parcours `code-contexte` | OK |
 | Modèles | Hubs Hugging Face / ModelScope | Recherche, dépôts, GGUF (parties regroupées), téléchargement avec taille, pause/reprise/annulation, import, charger | Parcours `hub-telechargement-pause-charger` OK (réseau réel non testé) | OK |
 | Modèles | Ollama | Liste des installés (taille, famille, quantization), pull avec pause/reprise | Vue `models` auditée ; requêtes réelles non testées ici | Partiel |
@@ -43,5 +50,5 @@ Résultat de la dernière passe : **21/21 vues OK**, **8/8 parcours OK**, 0 éch
 ## Écarts restants (hors périmètre vérifiable ici)
 
 - Passe interactive dans l'app Tauri réelle : boîtes de dialogue natives, FontFace dans WebView2, TTS SAPI, vrais téléchargements GGUF/Whisper (réseau shell bloqué dans l'environnement d'audit).
-- Références visuelles `docs/reference/claude-desktop/` non fournies (dossier vide) : le design suit les principes du skill sans comparaison image à image.
-- Refonte profonde décrite par `hub-code-mode` (sessions parallèles, volets déplaçables terminal/diff/fichiers, points de contrôle, ACP Rovo Dev) : partiellement couverte (transcript, approbations, contexte) ; reste planifiée.
+- Références visuelles `docs/reference/claude-desktop/` désormais fournies (7 captures + `demo.mp4`) ; comparaison image à image pas encore menée sur tous les écrans.
+- Refonte profonde décrite par `hub-code-mode` : faits = transcript, approbations, contexte, panneau à onglets (diff, tâches, points de contrôle), outils d'exploration/édition/recherche web, file d'orientation, refus motivé. **Restent à faire** : sessions parallèles visibles dans l'interface (le backend tourne déjà deux sessions en parallèle), volets déplaçables (terminal intégré xterm.js, éditeur, aperçu), commentaires de diff en ligne, agents ACP (Rovo Dev) comme fournisseur d'agent en mode Code.

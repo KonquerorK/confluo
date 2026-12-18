@@ -113,9 +113,18 @@ export const api = {
   importSession: (source: Args<"import_session">["source"], id: string) =>
     call("import_session", { source, id }),
   codeSend: (a: Args<"code_send">) => call("code_send", a),
-  codeApprove: (requestId: string, decision: Args<"code_approve">["decision"]) =>
-    call("code_approve", { requestId, decision }),
+  codeApprove: (
+    requestId: string,
+    decision: Args<"code_approve">["decision"],
+    message?: string,
+  ) => call("code_approve", { requestId, decision, message: message ?? null }),
   codeStop: (conversationId: string) => call("code_stop", { conversationId }),
+  codeEvents: (conversationId: string, limit?: number) =>
+    call("code_events", { conversationId, limit: limit ?? null }),
+  codeCheckpoints: (conversationId: string) =>
+    call("code_checkpoints", { conversationId }),
+  codeRestore: (conversationId: string, checkpointId: string, workspace: string) =>
+    call("code_restore", { conversationId, checkpointId, workspace }),
   codeContext: (workspace: string, files: string[]) =>
     call("code_context", { workspace, files }),
   mcpListServers: () => call("mcp_list_servers", none),

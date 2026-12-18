@@ -6,6 +6,7 @@
 import type {
   AppSettings,
   ChatChunk,
+  CodeEventRecord,
   Commands,
   ConversationSummary,
   Events,
@@ -124,6 +125,7 @@ function freshState(): State {
       "pull:progress": new Set(),
       "pull:done": new Set(),
       "code:approval": new Set(),
+      "code:event": new Set(),
       "engine:progress": new Set(),
       "hub:progress": new Set(),
     },
@@ -204,6 +206,11 @@ export function mockListen<E extends keyof Events>(event: E, handler: Handler<E>
   const set = state.listeners[event] as Set<Handler<E>>;
   set.add(handler);
   return () => set.delete(handler);
+}
+
+/** Émet un événement simulé (tests d'interface). */
+export function mockEmit<E extends keyof Events>(event: E, payload: Events[E]): void {
+  emit(event, payload);
 }
 
 function notFound(what: string): never {
@@ -947,15 +954,109 @@ const impl: Impl = {
     c.summary.model = model;
     touch(c);
     startStream(c, assistant, text);
+    if (state.delay > 0) {
+      // Démonstration du mode Code : tâches, point de contrôle puis édition.
+      const at = (key: string, ms: number, fn: () => void) => {
+        state.timers.set(`${assistant.id}:${key}`, setTimeout(fn, Math.max(4, ms)));
+      };
+      at("todos", state.delay * 6, () =>
+        emit("code:event", {
+          kind: "todos",
+          conversationId,
+          messageId: assistant.id,
+          todos: [
+            { content: "Analyser la demande", status: "completed" },
+            { content: "Rédiger la réponse", status: "in_progress" },
+          ],
+        }),
+      );
+      at("checkpoint", state.delay * 8, () =>
+        emit("code:event", {
+          kind: "checkpoint",
+          conversationId,
+          checkpoint: {
+            id: `cp-${assistant.id}`,
+            conversationId,
+            createdAt: now(),
+            label: "Avant modification de src/demo.ts",
+            files: [{ path: "src/demo.ts", existed: true }],
+          },
+        }),
+      );
+      at("edit", state.delay * 10, () =>
+        emit("code:event", {
+          kind: "edit",
+          conversationId,
+          messageId: assistant.id,
+          path: "src/demo.ts",
+          added: 3,
+          removed: 1,
+          diff: "@@ -1,1 +1,3 @@\n-const demo = false;\n+const demo = true;\n+export const ready = true;",
+        }),
+      );
+    }
     if (first) {
       const title = text.replace(/\s+/g, " ").trim().slice(0, 48) || "Nouvelle conversation";
       c.summary.title = title;
       setTimeout(() => emit("chat:title", { conversationId, title }), 0);
     }
-    return structuredClone({ userMessage: user });
+    return structuredClone({ userMessage: user, queued: false });
   },
   code_approve: () => null,
   code_stop: () => null,
+  code_events: ({ conversationId }) => {
+    const c = conv(conversationId);
+    // Événements simulés : une édition factice par fichier écrit dans le transcript.
+    const out: CodeEventRecord[] = [];
+    let seq = 0;
+    for (const m of c.messages) {
+      for (const b of m.content) {
+        if (b.type !== "tool_use") continue;
+        if (b.name !== "edit_file" && b.name !== "write_file") continue;
+        const input = (b.input ?? {}) as { path?: string; content?: string };
+        const content = input.content ?? "";
+        const added = content ? content.split("\n").length : 1;
+        out.push({
+          id: `evt-${conversationId}-${seq++}`,
+          conversationId,
+          messageId: m.id,
+          ts: m.createdAt,
+          kind: "edit",
+          payload: {
+            path: input.path ?? "fichier.txt",
+            added,
+            removed: 0,
+            diff: `@@ -0,0 +1,${added} @@\n${content
+              .split("\n")
+              .map((l) => `+${l}`)
+              .join("\n")}`,
+          },
+        });
+      }
+    }
+    return out;
+  },
+  code_checkpoints: ({ conversationId }) => {
+    const c = conv(conversationId);
+    return c.messages.length
+      ? [
+          {
+            id: "cp-demo-1",
+            conversationId,
+            createdAt: c.summary.createdAt,
+            label: "Avant modification de src/app.ts",
+            files: [{ path: "src/app.ts", existed: true }],
+          },
+        ]
+      : [];
+  },
+  code_restore: ({ conversationId, checkpointId }) => ({
+    id: checkpointId,
+    conversationId,
+    createdAt: now(),
+    label: "Point de contrôle restauré",
+    files: [{ path: "src/app.ts", existed: true }],
+  }),
   mcp_list_servers: () => [...state.mcp.values()].map((s) => structuredClone(s)),
   mcp_save_server: ({ config }) => {
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(config.name)) {

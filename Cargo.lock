@@ -815,6 +815,7 @@ dependencies = [
  "confluo-server",
  "confluo-store",
  "futures",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",
@@ -829,6 +830,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "walkdir",
 ]
 
 [[package]]

@@ -288,6 +288,58 @@ async function main() {
     );
   });
   report.push(codeLight);
+
+  // Panneau à onglets du mode Code : diff, tâches et points de contrôle.
+  const auditCodePanel = async (name, url, tabText, expect) => {
+    const r = await withTab(async (s) => {
+      await s.navigate(BASE + "/");
+      await s.eval(`(() => {
+        localStorage.setItem("confluo.code.workspace", "C:\\\\projet");
+        localStorage.setItem("confluo.code.contextPanel", "1");
+        localStorage.setItem("confluo.code.contextFiles", "{}");
+      })()`);
+      await s.navigate(BASE + url);
+      await s.eval(`(() => {
+        const btn = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Code");
+        if (btn) btn.click();
+      })()`);
+      await sleep(800);
+      // Envoie une tâche : le backend simulé émet tâches, point de contrôle et édition.
+      await s.eval(`(() => {
+        const ta = document.querySelector("textarea");
+        const proto = HTMLTextAreaElement.prototype;
+        Object.getOwnPropertyDescriptor(proto, "value").set.call(ta, "Explique le projet");
+        ta.dispatchEvent(new Event("input", { bubbles: true }));
+      })()`);
+      await sleep(200);
+      await s.eval(`(() => {
+        const btn = [...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Envoyer");
+        if (btn) btn.click();
+      })()`);
+      for (let i = 0; i < 80; i += 1) {
+        const ready = await s.eval(`Boolean(document.querySelector('[aria-label^="Voir le diff"]'))`);
+        if (ready) break;
+        await sleep(150);
+      }
+      await s.eval(`(() => {
+        const badge = document.querySelector('[aria-label^="Voir le diff"]');
+        if (badge) badge.click();
+        if (${JSON.stringify(tabText)}) {
+          const tab = [...document.querySelectorAll('[role="tab"]')].find((e) => e.textContent.includes(${JSON.stringify(tabText)}));
+          if (tab) tab.click();
+        }
+      })()`);
+      await sleep(400);
+      const a = await s.eval(AUDIT_JS);
+      await s.shot(`${OUT}/${name}.png`);
+      return summarize(name, { expect }, a, [], s.errors.slice(0, 4));
+    });
+    report.push(r);
+  };
+  await auditCodePanel("code-diff", "/?demo", null, ["Diff", "src/demo.ts", "+const demo = true;"]);
+  await auditCodePanel("code-diff-light", "/?demo&theme=light", null, ["Diff", "src/demo.ts", "+const demo = true;"]);
+  await auditCodePanel("code-points-light", "/?demo&theme=light", "Points", ["Avant modification de src/demo.ts", "Revenir à ce point"]);
+  await auditCodePanel("code-taches-dark", "/?demo", "Tâches", ["Rédiger la réponse", "1 sur 2 terminées"]);
   console.log(JSON.stringify(report, null, 2));
 }
 

@@ -1,10 +1,11 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import "../i18n";
-import { resetMock } from "@/lib/mock";
+import { api } from "@/lib/api";
+import { mockEmit, resetMock } from "@/lib/mock";
 import { createQueryClient } from "@/lib/queries";
 import { useUi } from "@/lib/store";
 
@@ -59,5 +60,118 @@ describe("mode Code (backend simulé)", () => {
       expect(conv).toBeGreaterThanOrEqual(1);
     });
     expect(localStorage.getItem("confluo.code.workspace")).toBe("C:\\projets\\demo");
+  });
+
+  it("affiche les corrections en file et refuse un outil avec un motif", { timeout: 60_000 }, async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await user.click(await screen.findByRole("tab", { name: "Code" }));
+    const folder = await screen.findByLabelText("Dossier de travail");
+    await user.type(folder, "C:\\projets\\demo");
+    const box = await screen.findByRole("textbox", { name: "Écrivez un message…" });
+    await waitFor(
+      () => expect(screen.getByRole("button", { name: "Choisir un modèle" })).toHaveTextContent("llama3.2:3b"),
+      { timeout: 10_000 },
+    );
+    await user.type(box, "Explique le projet{Enter}");
+    await waitFor(() => expect(useUi.getState().activeConversationId).not.toBeNull(), { timeout: 15_000 });
+    const conversationId = useUi.getState().activeConversationId!;
+
+    // File d'orientation : la correction en attente est affichée puis retirée.
+    mockEmit("code:event", {
+      kind: "queue",
+      conversationId,
+      pending: ["plutôt dans src/"],
+    });
+    expect(await screen.findByText("plutôt dans src/")).toBeInTheDocument();
+    mockEmit("code:event", { kind: "queue", conversationId, pending: [] });
+    await waitFor(() => expect(screen.queryByText("plutôt dans src/")).toBeNull());
+
+    // Approbation : le refus transmet le motif au backend.
+    const spy = vi.spyOn(api, "codeApprove").mockResolvedValue(null);
+    mockEmit("code:approval", {
+      requestId: "req-1",
+      conversationId,
+      tool: "write_file",
+      summary: "Écrire src/app.ts (120 octets)",
+    });
+    const reason = await screen.findByLabelText("Motif du refus (optionnel)");
+    await user.type(reason, "pas ce fichier");
+    await user.click(screen.getByRole("button", { name: "Refuser" }));
+    await waitFor(() => expect(spy).toHaveBeenCalledWith("req-1", "deny", "pas ce fichier"));
+    spy.mockRestore();
+  });
+
+  it("affiche diff, tâches et points de contrôle venus des événements du mode Code", { timeout: 60_000 }, async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await user.click(await screen.findByRole("tab", { name: "Code" }));
+    const folder = await screen.findByLabelText("Dossier de travail");
+    await user.type(folder, "C:\\projets\\demo");
+    const box = await screen.findByRole("textbox", { name: "Écrivez un message…" });
+    await waitFor(
+      () => expect(screen.getByRole("button", { name: "Choisir un modèle" })).toHaveTextContent("llama3.2:3b"),
+      { timeout: 10_000 },
+    );
+    await user.type(box, "Modifie le fichier{Enter}");
+    await waitFor(() => expect(useUi.getState().activeConversationId).not.toBeNull(), { timeout: 15_000 });
+    const conversationId = useUi.getState().activeConversationId!;
+
+    // Édition en direct : badge dans l'en-tête puis vue diff.
+    mockEmit("code:event", {
+      kind: "edit",
+      conversationId,
+      messageId: "m1",
+      path: "src/app.ts",
+      added: 2,
+      removed: 1,
+      diff: "@@ -1,1 +1,2 @@\n-ancien\n+nouveau\n+suite",
+    });
+    const badge = await screen.findByRole("button", { name: "Voir le diff (2 ajoutées, 1 retirées)" });
+    await user.click(badge);
+    expect(await screen.findByText("+nouveau")).toBeInTheDocument();
+    expect(screen.getByText("-ancien")).toBeInTheDocument();
+
+    // Tâches du plan de travail.
+    mockEmit("code:event", {
+      kind: "todos",
+      conversationId,
+      messageId: "m1",
+      todos: [
+        { content: "Analyser le dépôt", status: "completed" },
+        { content: "Écrire le correctif", status: "in_progress" },
+      ],
+    });
+    await user.click(screen.getByRole("tab", { name: /Tâches/ }));
+    expect(await screen.findByText("Écrire le correctif")).toBeInTheDocument();
+    expect(screen.getByText("1 sur 2 terminées")).toBeInTheDocument();
+
+    // Point de contrôle : restauration confirmée.
+    mockEmit("code:event", {
+      kind: "checkpoint",
+      conversationId,
+      checkpoint: {
+        id: "cp-live",
+        conversationId,
+        createdAt: "2026-12-18T10:00:00Z",
+        label: "Avant modification de src/app.ts",
+        files: [{ path: "src/app.ts", existed: true }],
+      },
+    });
+    await user.click(screen.getByRole("tab", { name: /Points/ }));
+    expect(await screen.findByText("Avant modification de src/app.ts")).toBeInTheDocument();
+    const restoreSpy = vi.spyOn(api, "codeRestore").mockResolvedValue({
+      id: "cp-live",
+      conversationId,
+      createdAt: "2026-12-18T10:00:00Z",
+      label: "Avant modification de src/app.ts",
+      files: [{ path: "src/app.ts", existed: true }],
+    });
+    await user.click(screen.getByRole("button", { name: "Revenir à ce point" }));
+    await user.click(screen.getByRole("button", { name: "Confirmer la restauration" }));
+    await waitFor(() =>
+      expect(restoreSpy).toHaveBeenCalledWith(conversationId, "cp-live", "C:\\projets\\demo"),
+    );
+    restoreSpy.mockRestore();
   });
 });
